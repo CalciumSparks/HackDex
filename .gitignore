@@ -1,0 +1,11 @@
+node_modules/
+.next/
+out/
+data/*.db
+data/*.db-*
+data/raw/
+data/export/
+*.log
+.DS_Store
+tsconfig.tsbuildinfo
+.env*.local

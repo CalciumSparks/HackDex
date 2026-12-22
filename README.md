@@ -1,0 +1,227 @@
+# HackDex · 黑客松活动聚合搜索平台
+
+> 一个搜索框，找到全网正在报名的黑客松。**多源采集 → 归一化 → 去重合并 → 可信索引**。
+
+HackDex 不是"又一个活动网站"，而是一个面向黑客松领域的**小型垂直搜索引擎 + 数据管道**。护城河在数据链路上：把散落在 8 个公开来源的赛事抓到一起、同一场只保留一条、每个字段标注来自哪里、何时核验，再用分面检索 + 三视图（列表 / 日历 / 地图）呈现。
+
+---
+
+## 快速开始
+
+环境要求：Node.js ≥ 22.5（使用内置 `node:sqlite`，无需安装原生数据库依赖）。
+
+```bash
+npm install
+npm run ingest      # 抓取 8 个数据源 → 归一化 → 去重 → 写入 data/hackdex.db（首次约 50 秒）
+npm run dev         # 启动开发服务器 http://localhost:3000
+# 或生产模式
+npm run build && npm start
+```
+
+其它命令：
+
+| 命令 | 作用 |
+| --- | --- |
+| `npm run ingest -- --only devpost,mlh` | 只跑指定数据源 |
+| `npm run ingest -- --quick` | 快速模式（适配器可减少翻页） |
+| `npm run dedupe` | 查看疑似重复人工审核队列 |
+| `npm run dedupe -- --scan` | 重新扫描全库重复 |
+| `npm run dedupe -- --merge <id>` / `--reject <id>` | 命令行合并 / 标记非重复 |
+| `npm run verify -- --limit 200` | 校验官网 / 报名链接可达性（HEAD→GET 兜底），写回 `link_status` |
+| `npm run stats` | 索引健康报告：来源、字段覆盖率、状态分布、数据质量指标 |
+| `npm run export` | 导出静态 `data/export/events.json`、`closing.json`、`feed.xml`、`categories.json` |
+| `npm test` | 36 个单元 + 端到端测试（奖金/日期/报名费解析、去重评分、地理编码、状态机、FTS 中文检索） |
+| `npm run typecheck` | TypeScript 全量类型检查 |
+
+> 定时采集：用系统 cron / Windows 任务计划程序每 6 小时执行一次 `npm run ingest && npm run verify && npm run export` 即可。所有写入都是幂等的，重复运行只会更新发生变化的记录。
+
+---
+
+## 页面与接口
+
+| 路由 | 说明 |
+| --- | --- |
+| `/` | 搜索主场景：全局搜索框 + 左侧分面筛选 + 列表（首屏精选卡片） |
+| `/calendar` | 六个月的月历视图，单格显示当天开始的赛事、进行中的多日活动与当天结束数，`+N 场` 跳到当天列表 |
+| `/map` | 线下 / 混合赛事的全球分布，城市聚合圆点、城市排行、点击查看该城市赛事 |
+| `/events/[slug]` | 详情页：关键事实（含**报名费用**）、逐字段来源标注、各来源原始说法对比表、相关赛事、JSON-LD 结构化数据 |
+| `/sources` | 数据源与核验：8 个来源的方法、可信度权重、字段覆盖率、最近合并记录、最近采集运行 |
+| `/admin/merge` | 疑似重复人工审核队列（合并 / 非重复 / 撤销 / 重新扫描） |
+| `/submit` | 主办方 / 用户提交新赛事或纠错 |
+| `/about` | 产品理念、数据流水线与路线图 |
+| `GET /api/events` | 公开只读 JSON API，支持与搜索页相同的全部筛选参数（`q` `category` `mode` `closing` `prize` `sort` `page` `size` …） |
+| `GET /api/events/[slug]` | 单条赛事完整数据（含所有合并来源记录与字段来源映射） |
+| `POST /api/submit` | 提交表单后端（校验链接与日期、1 小时去重） |
+| `/sitemap.xml` · `/robots.txt` · `/manifest.webmanifest` | SEO 与 PWA 基础 |
+
+---
+
+## 架构
+
+```
+数据源 → 采集（fetcher + 适配器） → 归一化（normalize / geo / money / taxonomy）
+      → 去重合并（dedupe / merge） → SQLite（relations + FTS5 索引）
+      → 查询层（分面、实时状态推导、打分） → Next.js App Router 页面 / API
+```
+
+```
+src/
+├── app/                    # Next.js App Router 页面 + API routes
+│   ├── page.tsx            # 发现 / 搜索结果页
+│   ├── calendar/ map/      # 日历、地图视图
+│   ├── events/[slug]/      # 详情页
+│   ├── sources/ about/ submit/ admin/merge/
+│   └── api/                # events、events/[slug]、submit、admin/merge
+├── components/             # EventCard、FilterSidebar、SearchBar、CalendarView、MapView 等
+├── lib/
+│   ├── db.ts               # node:sqlite 连接 + schema
+│   ├── types.ts            # NormalizedRecord / EventRow / EventView
+│   ├── taxonomy.ts         # 受控词表：13 个赛道、状态、参与形式、参赛资格
+│   ├── geo.ts              # 离线地理词表（80+ 国家、170+ 城市、美州区号回退）
+│   ├── money.ts            # 奖金文本解析 + 50+ 币种折合人民币
+│   ├── dates.ts status.ts  # 日期解析、实时状态推导机
+│   ├── dedupe.ts           # 标题归一化、相似度评分、blocking、可自动合并判定
+│   ├── search.ts           # FTS5 中文查询构建、disjunctive 分面、排序打分
+│   ├── ingest/
+│   │   ├── fetcher.ts      # 礼貌抓取（UA、压缩、重试、内容哈希、原始快照）
+│   │   ├── normalize.ts    # 记录归一化、资格/队伍/费用启发式
+│   │   ├── merge.ts        # 多源字段仲裁 + 字段级置信度
+│   │   ├── pipeline.ts     # 写库、增量判断、消歧、自动合并、FTS 重建
+│   │   └── sources/        # 8 个适配器
+│   ├── mapdata.ts          # d3-geo + world-atlas TopoJSON 投影、城市聚合
+│   └── url.ts format.ts    # 查询串状态、格式化
+├── cli/                    # ingest / dedupe / verify / stats / export
+└── tests/unit.test.ts      # 31 个测试
+data/
+├── hackdex.db              # SQLite 主库（WAL）
+├── raw/<source>/           # 每次内容变化的原始快照（sha256 命名）
+└── export/                 # 静态 JSON / RSS 导出
+```
+
+---
+
+## 数据源（8 个）
+
+| 来源 | 方式 | 可信度 | 角色 |
+| --- | --- | --- | --- |
+| **Devpost** | 公开 JSON `api/hackathons`（open + upcoming 全量翻页） | 0.92 | 全球线上赛事主干 |
+| **MLH** | 赛季页内嵌 JSON（2027 + 2026） | 0.90 | 学生 / 线下赛事权威日历 |
+| **Devfolio** | 列表页 `__NEXT_DATA__` + 公开详情 API 补全简介/地点/队伍 | 0.85 | 印度与亚太线下赛事 + 细节字段 |
+| **DoraHacks** | 官方 RSS `feed.xml`（结构化 `dh:*` 扩展） | 0.85 | Web3 / 前沿科技 |
+| **HackerTrip** | 首页 RSC flight 载荷中的 `initialHackathons`（约 65 场） | 0.80 | 中文优先、国内线下 + 自带高德坐标 |
+| **黑客松.com 开放数据** | 每日更新的 `api/search.json`（1800+ 条，保留活跃窗口） | 0.80 | 中文结构化数据（天池/魔搭/赛氪/WaytoAGI 等） |
+| **Unstop** | 公开 `api/public/opportunity/search-result`（按结束时间排序，整页过期即停） | 0.72 | 印度校园线下赛事 |
+| **HackathonWeekly** | 公开 `/api/events` | 0.65 | 社区活动补充 |
+
+合规：每个源在 `sources.robots_policy` 里写明策略，全部遵守 robots.txt，串行请求 + 延迟，仅存摘要与链接并显著标注来源。
+
+---
+
+## 归一化与去重（最核心的部分）
+
+### 1. 归一化
+
+- **时间**：统一 UTC 存储、北京时间展示；纯日期型截止时间按当日 `23:59:59Z` 处理并保留 `deadline_kind`（registration / submission）。
+- **地点**：受控国家/城市词表 + 经纬度；来源自带坐标优先；`resolveLocation` 支持 "City, State, CC"、州回退、中文城市、仅国家等形态。
+- **奖金**：`parsePrizeText` 处理 Devpost 的 `<span data-currency-value>`、`$CAD`、`₹`、`€` 以及中文"总奖池 20 万元"、"第一名 ¥8000…"（多档求和）；规则是**奖池声明优先于分档明细，其次取首个金额**；统一折算人民币并保留 `prize_raw`。
+- **赛道**：13 个受控分类；源标签（Devpost themes、黑客松.com domains）直接映射，其余用关键词正则分类。
+- **报名费用**：`parseFeeText` 从标题 / 简介 / 资格说明中提取「免费参加」「0 报名费」「¥50/人」「Registration Fee: ₹499 per member」「S$68」等表述，输出 `cost`（free / paid / unknown）、金额、币种、折合人民币、是否按队收取和证据原句；奖金 / 差旅 / 培训等金额会被排除。筛选栏提供「免费参加 / 需要报名费 / 已知报名费金额」分面，卡片与详情页均展示，API 返回 `cost / fee_amount / fee_currency / fee_cny`。
+
+### 2. 去重合并
+
+1. **标题归一化**：去副标题（`:` / `—` / `｜`）、版本号/年份/月份/序数词（`2027`、`9.0`、`SKYVEX'27` → 届次 `27`）、通用词（hackathon / ai / build / 黑客松 / 挑战赛 / 线上 …）。
+2. **相似度**：基础名精确/包含匹配、特征词 Dice、非前缀共享的字符 bigram 打折、中文去泛化词后的二元组 Dice；单一共享词（`good`）封顶 0.52。
+3. **证据组合**：同主办方 + 日期重叠 + 标题 ≥0.5 → 加权；届次冲突（2026 vs 2027）直接否决；线下且国家不同打折。
+4. **同源保护**：如果两个条目已经被同一来源分别收录（如 `Craft N Code 比哈尔` 与 `Craft N Code 旁遮普`），不视为重复。
+5. **自动合并阈值**：标题 ≥0.9 且有日期重叠 / 主办方 / 域名任一印证，或标题 ≥0.8 + 主办方 + 日期；其余进入人工队列（`/admin/merge` 或 `npm run dedupe`），同名但相隔 120 天以上或跨国线上的视为系列赛不同届，不进队列。
+6. **合并结果**：保留信息更完整的条目（来源数→可信度→完整度→中文→更早 id），旧 slug 永久重定向，`merge_log` 留痕。
+
+### 3. 字段仲裁与溯源
+
+- 多源记录同一字段时取可信度权重最高者；报名截止取最早的显式 `registration` 截止；URL 优先非聚合平台的官方地址；中文标题/简介优先，英文原题保留为 `title_alt`。
+- 每个字段记录来源与可信度（多源冲突时 ×0.8），详情页逐字段展示来源 pill 与可信度 tooltip。
+- `event_sources` 保存每个来源的原始抽取 JSON、内容哈希、首次/最近发现时间、变更时间。
+
+### 4. 增量与状态
+
+- 两级增量：HTTP 内容 sha256（未变不写快照）+ 记录级语义哈希（排除 `verifiedAt` 与高频刷新的报名人数）。
+- 完整列表型来源中消失的记录自动置为非活跃。
+- 状态**不落库**，查询时实时推导：`upcoming / open / closing_soon(≤3天) / ongoing / closed / ended / unknown`。
+
+---
+
+## 搜索与索引
+
+- SQLite + FTS5（`unicode61 remove_diacritics 2`）。中文采用**查询侧与索引侧一致的二元组切分**（`黑客松 → "黑客 客松"`），拉丁词前缀匹配，混合词拆段 AND；用户输入中的 FTS 操作符全部被引号转义，异常时退回 LIKE 并标记 `degraded`。
+- 分面（disjunctive）：赛道、形式、状态、大洲/国家/城市、参赛资格、来源、奖金档、截止窗口；每个维度的计数基于"除自身外全部筛选生效"的结果集。
+- 综合排序分：`文本相关性（标题命中优先、远距离描述命中降权）+ 状态权重 + 截止临近度 + 信息完整度 + 来源可信度 + 多源印证`；支持按截止最近、即将开始、奖金、最新收录、完整度排序。
+- 索引规模 800–1000 条时查询约 10–30 ms；查询层与存储解耦，量级上来后可平迁 Meilisearch / OpenSearch。
+
+---
+
+## 当前数据快照（2026-12-22 首次采集）
+
+- 8 个来源全部 `ok`：Devpost 153 · MLH 72 · Devfolio 24 · Unstop 200 · DoraHacks 24 · HackerTrip 65 · HackathonWeekly 1 · 黑客松.com 475（保留窗口）
+- 规范化活跃赛事 **823** 条；**477** 条可报名 / 进行中；**156** 条被 ≥2 个来源交叉印证；自动合并 8 条重复；人工队列 4 条（均为同名系列赛待人工确认，如 `HackRift` vs `HackRift 2026`）
+- 字段覆盖：开始日期 99% · 截止时间 90% · 主办方 90% · 形式 97% · 地点 88% · 可换算奖金 50% · 简介 100% · 封面 62% · 城市坐标 32% · 资格说明 48%
+- 链接校验 216 条（7 天内已检的跳过）：ok 196 · redirect 13 · dead 1 · unknown 6
+
+代表性多源合并：`雾客松 WAKEATHON 2027`（HackerTrip + 黑客松.com）、`CruzHacks 2027`（Devpost + MLH + 黑客松.com）、`ETHChiangmai & Longevity Hackathon 2026`（Devfolio + HackerTrip + 黑客松.com，含三处不同截止日期，取最早报名截止并保留各方说法）。
+
+### 已知局限 / 下一步
+
+- 纯中文标题的 slug 是 `ht-<hash>`（无拼音转写）；可通过拼音库或人工短链优化。
+- 报名人数为采集时点快照，未做时间序列。
+- MLH 不公布报名截止，依赖其他来源补齐（或按活动开始日兜底）。
+- 黑客松.com 数据集的 `city` 字段部分为场馆名，地理编码只识别到国家/部分城市。
+- 路线图：订阅提醒（RSS/ICS 已导出 feed）、更多国内来源（Luma、高校通知、公众号）、主办方认领、MCP Server。
+
+
+---
+
+## 报名费用（Registration Fee）
+
+每条赛事都带结构化的报名费用字段，来源是各数据源的原文：
+
+```json
+{
+  "cost": "paid",
+  "fee_raw": null,
+  "fee_amount": 799,
+  "fee_currency": "INR",
+  "fee_cny": 69,
+  "fee_evidence": "Shortlisted teams must pay a participation fee of ₹799 per team of 4 members",
+  "fee_per_team": 1
+}
+```
+
+- `cost`：`free`（原文明确免费）/ `paid`（需报名费，金额可能未知）/ `unknown`（来源未提及）。Devpost、MLH 等平台本身不向参赛者收费，适配器直接声明为 `free`；其余从描述文本中解析。
+- 筛选：`/?fee=free`、`/?fee=paid`、`/?fee=amount`；API：`/api/events?fee=paid`。
+- 详情页展示费用结论、原币金额（每人 / 每队）、折合人民币、以及判定所依据的原文句子。
+- 提交表单与审核接口都接受 `fee_raw` 字段。
+- 解析优先级：带金额的收费声明 > 明确免费 > 模糊收费；奖金 / 差旅 / 培训 / 住宿等语境里的金额不会被误判为报名费。
+
+---
+
+## CI / CD
+
+| 工作流 | 触发 | 内容 |
+| --- | --- | --- |
+| `.github/workflows/ci.yml` | push / PR | Node 24：`npm ci` → typecheck → test → build；随后 Docker 构建并起容器做健康检查 |
+| `.github/workflows/release.yml` | push tag `v*` | 再次校验后，自动创建 GitHub Release（生成 release notes），并构建推送镜像到 GHCR（`ghcr.io/<owner>/hackdex:<version>`、`<major>.<minor>`、`sha-`） |
+
+本地 Docker：
+
+```bash
+docker build -t hackdex .
+docker run -d -p 3000:3000 -v hackdex-data:/app/data hackdex
+# 首次需要数据：宿主机执行 npm run ingest 后把 data/hackdex.db 复制进卷
+```
+
+镜像为 Next.js standalone 输出（`node server.js`），数据卷挂载在 `/app/data`。
+
+---
+
+## License
+
+[MIT](./LICENSE) © 2026 HackDex Contributors

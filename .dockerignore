@@ -1,0 +1,9 @@
+node_modules
+.next
+data
+.git
+.github
+tests
+*.log
+tsconfig.tsbuildinfo
+README.md
