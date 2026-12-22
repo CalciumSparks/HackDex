@@ -198,6 +198,65 @@ CREATE TABLE IF NOT EXISTS runs (
   stats TEXT
 );
 
+CREATE TABLE IF NOT EXISTS claims (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  event_id INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  organizer_name TEXT NOT NULL,
+  contact_email TEXT,
+  role TEXT,
+  evidence_url TEXT,
+  message TEXT,
+  status TEXT NOT NULL DEFAULT 'pending',
+  reviewer_note TEXT,
+  created_at TEXT NOT NULL,
+  reviewed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_claims_event ON claims(event_id);
+
+CREATE TABLE IF NOT EXISTS corrections (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  event_id INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  field TEXT NOT NULL,
+  suggested_value TEXT NOT NULL,
+  note TEXT,
+  contact TEXT,
+  status TEXT NOT NULL DEFAULT 'pending',
+  created_at TEXT NOT NULL,
+  reviewed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_corrections_event ON corrections(event_id);
+
+CREATE TABLE IF NOT EXISTS team_posts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  event_id INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  author_name TEXT NOT NULL,
+  contact TEXT,
+  role TEXT,
+  skills TEXT,
+  looking_for TEXT,
+  message TEXT,
+  status TEXT NOT NULL DEFAULT 'open',
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_team_posts_event ON team_posts(event_id);
+
+CREATE TABLE IF NOT EXISTS projects (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  event_id INTEGER REFERENCES events(id) ON DELETE SET NULL,
+  title TEXT NOT NULL,
+  team_name TEXT,
+  members TEXT,
+  summary TEXT,
+  repo_url TEXT,
+  demo_url TEXT,
+  cover_image TEXT,
+  tags TEXT NOT NULL DEFAULT '[]',
+  contact TEXT,
+  status TEXT NOT NULL DEFAULT 'published',
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_projects_event ON projects(event_id);
+
 CREATE VIRTUAL TABLE IF NOT EXISTS events_fts USING fts5(
   title,
   summary,
