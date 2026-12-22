@@ -7,6 +7,8 @@ import { categoryLabel, ELIGIBILITY_LABELS, type EligibilityKey } from "@/lib/ta
 import { Cover } from "@/components/Cover";
 import { EventCard, StatusChip } from "@/components/EventCard";
 import { cn, deadlineHint, feeLabel, formatBeijing, formatCny, formatDateRangeZh, formatDateZh, hostOf, modeLabel, statusLabel } from "@/lib/format";
+import { changesForEvent, changeFieldLabel, changeSummary } from "@/lib/changes";
+import { ClaimButtons } from "./ClaimButtons";
 
 export const dynamic = "force-dynamic";
 
@@ -86,6 +88,7 @@ export default async function EventDetailPage({ params }: Props) {
   }
 
   const related = relatedEvents(db, ev, 4);
+  const recentChanges = changesForEvent(db, ev.id, 5);
   const sourceNames = Object.fromEntries(ev.sourceRecords.map((s) => [s.sourceId, s.sourceName]));
   const fs_ = ev.fieldSources;
   const fc_ = ev.fieldConfidence;
@@ -314,6 +317,11 @@ export default async function EventDetailPage({ params }: Props) {
             </section>
           ) : null}
 
+          {/* Organizer claim & corrections */}
+          <section>
+            <ClaimButtons eventId={ev.id} slug={ev.slug} />
+          </section>
+
           {/* Sources & cross-check */}
           <section id="sources">
             <h2 className="mb-2 flex items-center gap-2 text-[17px] font-bold">
@@ -345,6 +353,28 @@ export default async function EventDetailPage({ params }: Props) {
               可信度权重：数字越高，表示该来源是赛事的官方托管地或一手发布渠道。自动合并只在高置信度时发生；低于阈值的疑似重复会进入人工队列。
             </p>
           </section>
+
+          {/* Recent changes recorded by the ingest pipeline */}
+          {recentChanges.length > 0 ? (
+            <section id="changes">
+              <h2 className="mb-2 flex items-center gap-2 text-[17px] font-bold">
+                最近变动
+                <span className="rounded-full bg-ink-soft px-2 py-0.5 font-mono text-[12px]">{recentChanges.length}</span>
+              </h2>
+              <ul className="rounded-card border border-line bg-surface px-4 py-1 sm:px-5">
+                {recentChanges.map((c) => (
+                  <li key={c.id} className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 border-b border-line/70 py-2 text-[13px] last:border-b-0">
+                    <span className="w-[84px] shrink-0 font-mono text-[11.5px] text-faint">{formatBeijing(c.created_at)}</span>
+                    <span className="rounded bg-accent-soft px-1.5 py-px text-[11.5px] font-semibold text-accent">{changeFieldLabel(c.field)}</span>
+                    <span className="min-w-0 break-words text-ink/90">{changeSummary(c)}</span>
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-2 text-[12px] text-faint">
+                以上为采集流程比对上次收录结果自动记录的字段变动，可通过 <a href="/api/feeds/changes" className="text-accent hover:underline">变更 RSS</a> 订阅。
+              </p>
+            </section>
+          ) : null}
         </div>
 
         {/* Right rail */}

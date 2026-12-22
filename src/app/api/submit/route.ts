@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getDb, nowIso } from "@/lib/db";
+import { isValidEmail } from "@/lib/notify";
 
 interface SubmitBody {
   title?: string;
@@ -16,6 +17,7 @@ interface SubmitBody {
   fee_raw?: string;
   contact?: string;
   submitter?: string;
+  email?: string;
 }
 
 const MODES = new Set(["online", "offline", "hybrid", "unknown"]);
@@ -64,6 +66,10 @@ export async function POST(req: Request) {
   const modeRaw = str(body.mode, 12);
   const mode = MODES.has(modeRaw) ? modeRaw : "unknown";
 
+  // Optional reminder email ("截止前提醒"): validated loosely, stored on the submission only.
+  const email = str(body.email, 254);
+  if (email && !isValidEmail(email)) return NextResponse.json({ ok: false, error: "邮箱格式不正确" }, { status: 400 });
+
   const db = getDb();
   // Simple anti-abuse: one submission per (title + link) per hour.
   const recent = db
@@ -75,8 +81,8 @@ export async function POST(req: Request) {
 
   const res = db
     .prepare(
-      `INSERT INTO submissions (title, organizer, official_url, apply_url, mode, city, start_date, end_date, reg_deadline, prize_raw, description, fee_raw, contact, submitter, status, created_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,'pending',?)`,
+      `INSERT INTO submissions (title, organizer, official_url, apply_url, mode, city, start_date, end_date, reg_deadline, prize_raw, description, fee_raw, contact, submitter, email, status, created_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'pending',?)`,
     )
     .run(
       title,
@@ -93,6 +99,7 @@ export async function POST(req: Request) {
       str(body.fee_raw, 80) || null,
       str(body.contact, 200) || null,
       str(body.submitter, 120) || null,
+      email || null,
       nowIso(),
     );
   return NextResponse.json({ ok: true, id: Number(res.lastInsertRowid), message: "已收到。我们会在核验来源后把它纳入索引。" });

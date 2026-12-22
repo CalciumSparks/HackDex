@@ -63,6 +63,14 @@ const SOURCE_NOTES: Record<string, { what: string; why: string }> = {
     what: "HackathonWeekly 周周黑客松社区的公开活动日历接口。",
     why: "社区型、小型线下活动的补充来源；目前公开条目较少，权重较低，仅作佐证。",
   },
+  waytoagi: {
+    what: "WaytoAGI 活动日历（events.waytoagi.com）。读取其公开活动列表接口与活动详情页（活动页内嵌 JSON-LD Event 与完整介绍），仅保留黑客松 / 大赛 / 挑战赛 / 共创计划等赛事类活动。",
+    why: "中文 AI 社区的活动日历，约 10 余场活跃赛事，报名截止与外部报名链接由平台维护，含部分其他来源没有的国内 AI 赛事。",
+  },
+  hackathonradar: {
+    what: "Hackathon Radar（hackathonradar.com）。读取其公开的 upcoming 数据库分页页面（首页内嵌结构化列表，最多 8 页），聚合 40+ 平台的赛事。",
+    why: "覆盖面最广的跨平台聚合源，可补充 Devpost / Devfolio / MLH / DoraHacks / Unstop 之外的赛事（如 Luma 活动）；因其本身是二次聚合，权重设为 0.72，原始来源在合并时胜出。",
+  },
   hackathoncom: {
     what: "黑客松.com（黑客松雷达）发布的开放机器可读数据集（api/search.json），每日更新，包含 1800+ 条经过 publish_ready 校验的记录。",
     why: "中文优先的结构化数据，含大量国内赛事（天池、魔搭、赛氪、WaytoAGI 等）以及校验状态字段；其转载的 Devpost / 国际赛事会被去重合并回原赛事。",
@@ -146,7 +154,7 @@ export default function SourcesPage() {
 
       {/* Sources */}
       <section className="mt-10">
-        <h2 className="text-[20px] font-bold tracking-[-0.015em]">八个数据源</h2>
+        <h2 className="text-[20px] font-bold tracking-[-0.015em]">{rows.length} 个数据源</h2>
         <p className="mt-1 text-[13.5px] text-muted">按可信度权重从高到低排列。权重决定字段冲突时谁的取值胜出。</p>
         <div className="mt-4 space-y-3">
           {rows.map((s) => {

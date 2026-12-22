@@ -1,5 +1,6 @@
 import type { EventRow, NormalizedRecord, SourceDef } from "../types";
 import { computeQuality, parseFieldSources, type MergeableFields } from "../dedupe";
+import { CITY_ALIAS_LIST, COUNTRY_BY_CODE } from "../geo";
 
 export interface AttachedRecord {
   rec: NormalizedRecord;
@@ -125,10 +126,48 @@ export function mergeAttached(attached: AttachedRecord[]): MergedEvent {
   const lat = pickGeo("lat");
   const lng = pickGeo("lng");
   const geoConfidence = geoOrder.reduce((m, a) => Math.max(m, a.rec.geoConfidence ?? 0), 0);
-  if (cityZh || cityEn) {
+  // Backfill: an event with a country code but no continent (older records / partial sources).
+  let continentFinal = continent;
+  let countryFinal = country;
+  let countryCodeFinal = countryCode;
+  if (!continentFinal && countryCodeFinal) {
+    const c = COUNTRY_BY_CODE[countryCodeFinal.toUpperCase()];
+    if (c) continentFinal = c.continent;
+    if (!countryFinal && c) countryFinal = c.en;
+  }
+  // Backfill a city from the venue / city text a source provided when our geo table did not recognise it
+  // at fetch time (adapters stored raw venue strings like "Columbia University"). Low confidence, audit-able.
+  let cityZhFinal = cityZh;
+  let cityEnFinal = cityEn;
+  let regionFinal = region;
+  if (!cityZhFinal && !cityEnFinal && mode !== "online" && mode !== "unknown") {
+    const textForCity = [venue, cityZh, cityEn].filter(Boolean).join(" ");
+    if (textForCity) {
+      const lower = textForCity.toLowerCase();
+      let bestAlias: [string, string] | null = null;
+      for (const [alias, zh] of CITY_ALIAS_LIST) {
+        if (alias.length < 4 && !/[\u4e00-\u9fff]/.test(alias)) continue;
+        if (alias.length > (bestAlias?.[0].length ?? 0) && lower.includes(alias)) bestAlias = [alias, zh];
+      }
+      if (bestAlias) {
+        cityZhFinal = bestAlias[1];
+        const srcRec = sorted.find((a) => a.rec.cityZh === bestAlias![1] || a.rec.venue === venue) ?? sorted[0];
+        fieldSources.geo = srcRec.sourceId;
+        fieldConfidence.geo = round2(srcRec.trust * 0.8);
+        if (!countryCodeFinal) {
+          const co = sorted.map((a) => a.rec.countryCode).find(Boolean) ?? null;
+          if (co) countryCodeFinal = co;
+        }
+      }
+    }
+  }
+  // geoBackfillDone
+  if (cityZhFinal || cityEnFinal) {
     const geoTop = geoOrder.find((a) => a.rec.cityZh === cityZh && a.rec.cityEn === cityEn) ?? geoOrder.find((a) => a.rec.cityZh || a.rec.cityEn)!;
-    fieldSources.geo = geoTop.sourceId;
-    fieldConfidence.geo = round2(geoTop.trust * (geoConflict ? 0.8 : 1));
+    if (!fieldSources.geo || fieldSources.geo === geoTop.sourceId) {
+      fieldSources.geo = geoTop.sourceId;
+      fieldConfidence.geo = round2(geoTop.trust * (geoConflict ? 0.8 : 1));
+    }
   }
 
   // ---- Dates ----
@@ -260,16 +299,16 @@ export function mergeAttached(attached: AttachedRecord[]): MergedEvent {
     organizer: organizer ?? null,
     organizer_url: organizerUrl ?? null,
     mode: mode as EventRow["mode"],
-    city: cityZh ?? cityEn ?? null,
-    city_en: cityEn ?? null,
-    region: region ?? null,
-    country: country ?? null,
-    country_code: countryCode ?? null,
-    continent: continent ?? null,
+    city: cityZhFinal ?? cityEnFinal ?? null,
+    city_en: cityEnFinal ?? null,
+    region: regionFinal ?? null,
+    country: countryFinal ?? null,
+    country_code: countryCodeFinal ?? null,
+    continent: continentFinal ?? null,
     venue: venue ?? null,
     lat: lat ?? null,
     lng: lng ?? null,
-    geo_confidence: geoConfidence,
+    geo_confidence: fieldSources.geo ? Math.max(geoConfidence, 0.5) : geoConfidence,
     start_at: startAt,
     end_at: endAt,
     start_date: startDate,

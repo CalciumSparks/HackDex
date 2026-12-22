@@ -305,7 +305,7 @@ function toLoaded(r: RawRow, now: Date): Loaded {
 // Filtering + ranking
 // ---------------------------------------------------------------------------
 
-type FacetDim = "categories" | "modes" | "eligibility" | "prizeMin" | "from" | "to" | "sources" | "fee";
+type FacetDim = "categories" | "modes" | "eligibility" | "prizeMin" | "from" | "to" | "sources" | "fee" | "continents" | "countries" | "cities" | "statuses";
 
 function matchDim(v: EventView, q: SearchQuery, dim: FacetDim): boolean {
   switch (dim) {
@@ -330,10 +330,23 @@ function matchDim(v: EventView, q: SearchQuery, dim: FacetDim): boolean {
       if (q.fee === "free") return v.cost === "free";
       if (q.fee === "paid") return v.cost === "paid";
       return v.cost === "paid" && v.fee_amount !== null;
+    case "continents":
+      // Selecting "online" as a continent matches events that are online-only (no physical location).
+      return q.continents.length === 0 || (v.continent !== null && q.continents.includes(v.continent)) || (q.continents.includes("online") && v.mode === "online");
+    case "countries":
+      return q.countries.length === 0 || (v.country_code !== null && q.countries.includes(v.country_code));
+    case "cities":
+      return q.cities.length === 0 || (v.city !== null && q.cities.includes(v.city));
+    case "statuses": {
+      if (q.statuses.length === 0) return true;
+      const st = v.status as Status;
+      // Selecting "open" also includes the "closing soon" subset, matching matchesTime().
+      return q.statuses.includes(st) || (q.statuses.includes("open") && st === "closing_soon");
+    }
   }
 }
 
-const ALL_DIMS: FacetDim[] = ["categories", "modes", "eligibility", "prizeMin", "from", "to", "sources", "fee"];
+const ALL_DIMS: FacetDim[] = ["categories", "modes", "eligibility", "prizeMin", "from", "to", "sources", "fee", "continents", "countries", "cities", "statuses"];
 
 function matchFacets(v: EventView, q: SearchQuery, skip: FacetDim | null = null): boolean {
   for (const d of ALL_DIMS) {
@@ -344,16 +357,11 @@ function matchFacets(v: EventView, q: SearchQuery, skip: FacetDim | null = null)
 }
 
 function matchesTime(v: EventView, q: SearchQuery, now: Date): boolean {
-  if (q.scope === "live") {
+  if (q.scope === "live" && q.statuses.length === 0) {
+    // Default live view excludes finished events; an explicit status filter (e.g. 已结束) overrides this.
     if (v.status === "ended" || v.status === "closed") return false;
-  } else if (q.scope === "ended") {
+  } else if (q.scope === "ended" && q.statuses.length === 0) {
     if (v.status !== "ended") return false;
-  }
-  if (q.statuses.length) {
-    const s = v.status as Status;
-    // Selecting "open" also includes the "closing soon" subset.
-    const match = q.statuses.includes(s) || (q.statuses.includes("open") && s === "closing_soon");
-    if (!match) return false;
   }
   if (q.closingIn !== null) {
     if (v.status === "ended" || v.status === "closed" || v.status === "ongoing") return false;
@@ -594,15 +602,17 @@ export function searchEvents(db: DatabaseSync, query: SearchQuery, now: Date = n
     return true;
   });
   const statusCounts = countBy(
-    statusBase.filter((l) => matchFacets(l.view, query, null) && closingOk(l.view, query, now)).map((l) => l.view),
+    statusBase.filter((l) => matchFacets(l.view, query, "statuses") && closingOk(l.view, query, now)).map((l) => l.view),
     (v) => v.status,
   );
 
-  // Geo facets reflect the other active facets but not their own dimension.
-  const geoBase = timeOk.filter((l) => matchFacets(l.view, query, null));
-  const continentCounts = countBy(geoBase.map((l) => l.view), (v) => v.continent);
-  const countryCounts = countBy(geoBase.map((l) => l.view), (v) => v.country_code);
-  const cityCounts = countBy(geoBase.map((l) => l.view), (v) => v.city);
+  // Geo facets are disjunctive per level: continent counts ignore the continent filter,
+  // country counts ignore the country filter, city counts ignore the city filter.
+  const geoBaseAll = timeOk.filter((l) => matchFacets(l.view, query, null));
+  const continentCounts = countBy(timeOk.filter((l) => matchFacets(l.view, query, "continents")).map((l) => l.view), (v) => v.continent);
+  const countryCounts = countBy(timeOk.filter((l) => matchFacets(l.view, query, "countries")).map((l) => l.view), (v) => v.country_code);
+  const cityCounts = countBy(timeOk.filter((l) => matchFacets(l.view, query, "cities")).map((l) => l.view), (v) => v.city);
+  void geoBaseAll;
 
   const prizeBase = timeOk.filter((l) => matchFacets(l.view, query, "prizeMin"));
   const finalViews = final.map((l) => l.view);

@@ -185,6 +185,7 @@ CREATE TABLE IF NOT EXISTS submissions (
   status TEXT NOT NULL DEFAULT 'pending',
   event_id INTEGER,
   fee_raw TEXT,
+  email TEXT,
   created_at TEXT NOT NULL,
   reviewed_at TEXT
 );
@@ -266,6 +267,17 @@ CREATE TABLE IF NOT EXISTS projects (
 );
 CREATE INDEX IF NOT EXISTS idx_projects_event ON projects(event_id);
 
+CREATE TABLE IF NOT EXISTS event_changes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  event_id INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  field TEXT NOT NULL,
+  old_value TEXT,
+  new_value TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_event_changes_event ON event_changes(event_id);
+CREATE INDEX IF NOT EXISTS idx_event_changes_created ON event_changes(created_at);
+
 CREATE VIRTUAL TABLE IF NOT EXISTS events_fts USING fts5(
   title,
   summary,
@@ -289,6 +301,7 @@ function migrateColumns(db: DatabaseSync): void {
   ensure("events", "fee_evidence", "fee_evidence TEXT");
   ensure("events", "fee_per_team", "fee_per_team INTEGER NOT NULL DEFAULT 0");
   ensure("submissions", "fee_raw", "fee_raw TEXT");
+  ensure("submissions", "email", "email TEXT");
 }
 
 export function dbPath(): string {

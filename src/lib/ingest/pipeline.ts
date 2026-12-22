@@ -18,6 +18,7 @@ import {
   type DedupeCandidate,
 } from "../dedupe";
 import { jsonParse, nowIso, transaction } from "../db";
+import { recordChanges } from "../changes";
 import type { SourceContext } from "./sources/types";
 
 // ---------------------------------------------------------------------------
@@ -154,6 +155,9 @@ export function refreshEvent(db: DatabaseSync, eventId: number, opts: { force?: 
     db.prepare("UPDATE events SET source_count = ?, trust_score = ?, updated_at = ?, is_active = 1 WHERE id = ?").run(merged.fields.source_count, merged.fields.trust_score, now, eventId);
   } else {
     const f = merged.fields;
+    // Append a change-log row for each meaningful field that differs from the stored event
+    // (deadline moved, title fixed, prize changed…). Pure updated_at churn is ignored.
+    recordChanges(db, eventId, ev, f, now);
     const sets = EVENT_COLUMNS.map((c) => `${c} = ?`).join(", ");
     const vals = EVENT_COLUMNS.map((c) => (f as Record<string, unknown>)[c] ?? null);
     const urlChanged = (ev.official_url ?? null) !== (f.official_url ?? null) || (ev.apply_url ?? null) !== (f.apply_url ?? null);

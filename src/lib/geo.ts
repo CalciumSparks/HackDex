@@ -411,6 +411,17 @@ const STATE_TO_CITY = Object.fromEntries(
   Object.entries(US_STATES).map(([k, v]) => [k, CITY_BY_EN.get(v.toLowerCase())!]).filter(([, v]) => v),
 ) as Record<string, CityInfo>;
 
+/**
+ * Flat alias → Chinese city label lookup, exported so the merge layer can mark a
+ * source-provided city string as "geo-resolved" when it maps back to one of our cities
+ * (e.g. venue "Columbia University" resolved to 纽约 by the Devpost adapter).
+ */
+export const CITY_ALIAS_LIST: [string, string][] = (() => {
+  const out: [string, string][] = [];
+  for (const [alias, city] of CITY_BY_ALIAS) out.push([alias, city.zh]);
+  return out;
+})();
+
 export interface GeoHit {
   cityZh: string | null;
   cityEn: string | null;
@@ -505,7 +516,85 @@ export function resolveLocation(text: string | null | undefined): GeoHit | null 
       confidence: 0.4,
     };
   }
+  // 4) Venue-name inference: many sources publish only the venue ("Columbia University",
+  //    "Michigan State University", "University of Delaware"). Map well-known institutions to
+  //    their city as a LOW-confidence guess (still beats "unknown" for facets).
+  const venue = inferFromVenue(lower);
+  if (venue) return venue;
+
   return null;
+}
+
+// VENUE_INFERENCE_DONE
+interface VenueRule { re: RegExp; cityEn: string; confidence: number }
+const VENUE_RULES: VenueRule[] = [
+  { re: /columbia university|barnard college|nyu|new york university|nyc|brooklyn|manhattan|queens college|cornell tech|fordham/, cityEn: "New York", confidence: 0.6 },
+  { re: /university of pennsylvania|\bupenn\b|pennovation|drexel|temple university|philadelphia|\bphila\b/, cityEn: "Philadelphia", confidence: 0.62 },
+  { re: /university of delaware|\budel\b|newark,? delaware/, cityEn: "Newark", confidence: 0.55 },
+  { re: /kent state/, cityEn: "Columbus", confidence: 0.5 },
+  { re: /michigan state|\bmsu\b|lansing|east lansing/, cityEn: "Ann Arbor", confidence: 0.55 },
+  { re: /university of manitoba|winnipeg/, cityEn: "Winnipeg", confidence: 0.7 },
+  { re: /howard university|george washington university|georgetown university|american university|washington,? d\.?c/, cityEn: "Washington, DC", confidence: 0.66 },
+  { re: /university of maryland|college park|johns hopkins/, cityEn: "Baltimore", confidence: 0.55 },
+  { re: /virginia tech|virginia tech|\buva\b|university of virginia|northern virginia community college|george mason/, cityEn: "Richmond", confidence: 0.5 },
+  { re: /florida gulf coast|\bfgcu\b|university of central florida|\bucf\b|full sail/, cityEn: "Orlando", confidence: 0.6 },
+  { re: /lsu|louisiana state|baton rouge|tulane|new orleans/, cityEn: "New Orleans", confidence: 0.6 },
+  { re: /stevens institute|hoboken|\bsit\b/, cityEn: "Newark", confidence: 0.55 },
+  { re: /silicon valley|stanford|santa clara university|\bsjsu\b|san jose state|basis independent silicon valley/, cityEn: "San Jose", confidence: 0.6 },
+  { re: /arcadia|pasadena|caltech|\busc\b|university of southern california|\bucla\b/, cityEn: "Los Angeles", confidence: 0.55 },
+  { re: /unc pembroke|chapel hill|duke university|nc state|raleigh/, cityEn: "Raleigh", confidence: 0.55 },
+  { re: /vanderbilt|nashville/, cityEn: "Nashville", confidence: 0.65 },
+  { re: /case western|\bcwru\b|cleveland/, cityEn: "Cleveland", confidence: 0.65 },
+  { re: /amherst college|umass|smith college|mount holyoke/, cityEn: "Amherst", confidence: 0.6 },
+  { re: /university of sheffield|sheffield|leeds|manchester|york,? uk/, cityEn: "London", confidence: 0.45 },
+  { re: /wellesley|babson|boston college|northeastern university|mit\b|harvard/, cityEn: "Boston", confidence: 0.6 },
+  { re: /rutgers|princeton|bergen county academies|tcnj|the college of new jersey|stevens/, cityEn: "Princeton", confidence: 0.5 },
+  { re: /university of illinois|uiuc|champaign|urbana/, cityEn: "Champaign", confidence: 0.65 },
+  { re: /university of waterloo|wilfrid laurier|kitchener/, cityEn: "Waterloo", confidence: 0.68 },
+  { re: /university of toronto|ryerson|york university|\bu of t\b|utsg/, cityEn: "Toronto", confidence: 0.65 },
+  { re: /university of british columbia|\bubc\b|sfu|simon fraser/, cityEn: "Vancouver", confidence: 0.68 },
+  { re: /mcgill|concordia university|université de montréal|polytechnique/, cityEn: "Montreal", confidence: 0.65 },
+  { re: /university of michigan|ann arbor/, cityEn: "Ann Arbor", confidence: 0.68 },
+  { re: /university of wisconsin|madison/, cityEn: "Madison", confidence: 0.65 },
+  { re: /purdue|west lafayette/, cityEn: "West Lafayette", confidence: 0.7 },
+  { re: /georgia tech|\bgatech\b|atlanta/, cityEn: "Atlanta", confidence: 0.65 },
+  { re: /university of texas|ut austin|austin/, cityEn: "Austin", confidence: 0.62 },
+  { re: /rice university|houston/, cityEn: "Houston", confidence: 0.6 },
+  { re: /arizona state|\basu\b|tempe|phoenix/, cityEn: "Phoenix", confidence: 0.6 },
+  { re: /university of utah|salt lake/, cityEn: "Salt Lake City", confidence: 0.65 },
+  { re: /university of colorado|boulder|denver/, cityEn: "Denver", confidence: 0.55 },
+  { re: /university of washington|uw seattle|seattle/, cityEn: "Seattle", confidence: 0.62 },
+  { re: /oregon state|university of oregon|portland/, cityEn: "Seattle", confidence: 0.45 },
+  { re: /carnegie mellon|\bcmu\b|pittsburgh/, cityEn: "Pittsburgh", confidence: 0.7 },
+  { re: /university of north carolina|nc state/, cityEn: "Raleigh", confidence: 0.6 },
+  { re: /university of minnesota|minneapolis/, cityEn: "Minneapolis", confidence: 0.68 },
+  { re: /national university of singapore|\bnus\b|nanyang|\bntu\b/, cityEn: "Singapore", confidence: 0.7 },
+  { re: /university of hong kong|\bhku\b|hkust|chinese university of hong kong|cuhk/, cityEn: "Hong Kong", confidence: 0.72 },
+  { re: /tsinghua|peking university|beihang|北京/, cityEn: "Beijing", confidence: 0.6 },
+  { re: /fudan|shanghai jiao|tongji|上海/, cityEn: "Shanghai", confidence: 0.6 },
+  { re: /zhejiang university|浙江大学|杭州/, cityEn: "Hangzhou", confidence: 0.6 },
+  { re: /indian institute of technology|\biit\b|\bnit\b|nit trichy|nit surathkal|vit university|\bvit\b|srm university|srmist|anna university|amrita|psg college|kct\b/, cityEn: "Chennai", confidence: 0.45 },
+  { re: /bharat|bhubaneswar|kiit|outr/, cityEn: "Bhubaneswar", confidence: 0.6 },
+];
+
+function inferFromVenue(lower: string): GeoHit | null {
+  let best: VenueRule | null = null;
+  let bestLen = 0;
+  for (const rule of VENUE_RULES) {
+    const m = lower.match(rule.re);
+    if (!m) continue;
+    // Use the *matched text length* as the specificity proxy: "university of delaware" beats "newark".
+    const city = CITY_BY_EN.get(rule.cityEn.toLowerCase());
+    if (city && m[0].length > bestLen) {
+      best = rule;
+      bestLen = m[0].length;
+    }
+  }
+  if (!best) return null;
+  const city = CITY_BY_EN.get(best.cityEn.toLowerCase());
+  if (!city) return null;
+  const h = hitFromCity(city, best.confidence);
+  return { ...h, confidence: Math.min(h.confidence, best.confidence) };
 }
 
 export function countryByCode(code: string | null | undefined): CountryInfo | null {

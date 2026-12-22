@@ -497,3 +497,15 @@ test("parseFeeInput: structured form values", () => {
   assert.equal(parseFeeInput("S$68").currency, "SGD");
   assert.equal(parseFeeInput("免费，但需缴纳 ¥100 押金").cost, "paid");
 });
+
+test("CJK titles sharing only a Latin acronym do NOT match by base title", () => {
+  const a = mk("AIGC赏金猎人计划·第二期", null, "2027-01-10", "2027-02-10", null, "CN");
+  const b = mk("超算互联网「科学有影」科学AIGC影像共创计划", null, "2027-01-10", "2027-02-10", null, "CN");
+  const s = scorePair(a, b);
+  assert.ok(!eligibleForAutoMerge({ total: s.total, titleScore: s.titleScore, reasons: s.reasons }), `unrelated CJK titles auto-merged: ${s.total} ${s.reasons.join(",")}`);
+  // genuine same event with shared CJK head still matches
+  const c = mk("雾客松 2027（WAKEATHON）重庆跨年 AI 黑客松", null, "2027-01-22", "2027-01-24", null, "CN");
+  const d = mk("雾客松 WAKEATHON 2027 · 重庆跨年 AI 黑客松", null, "2027-01-22", "2027-01-24", null, "CN");
+  const s2 = scorePair(c, d);
+  assert.ok(eligibleForAutoMerge({ total: s2.total, titleScore: s2.titleScore, reasons: s2.reasons }));
+});

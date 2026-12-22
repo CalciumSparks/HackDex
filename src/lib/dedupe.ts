@@ -296,10 +296,21 @@ export function titleSimilarity(a: TitleTokens, b: TitleTokens): { score: number
   let reason: string | null = null;
 
   // 1) Base-title exact match: "Hoya Hacks 2027" vs "Hoya Hacks", "DragonHacks 2027: Fire and Ice" vs "DragonHacks".
-  if (a.base.length >= 3 && a.base === b.base) {
+  //    Guard for mixed CJK titles: the ASCII "base" is only the acronym part, so two unrelated
+  //    Chinese titles that share an acronym ("…AIGC赏金猎人…" vs "…科学AIGC影像…") collapse to the
+  //    same base. When either title carries CJK, require the CJK bigrams to actually agree.
+  const cjkOk = (x: TitleTokens, y: TitleTokens): boolean => {
+    const xHasCjk = /[\u3400-\u9fff]/.test(x.normalized);
+    const yHasCjk = /[\u3400-\u9fff]/.test(y.normalized);
+    if (!xHasCjk && !yHasCjk) return true;
+    if (x.bigrams.length === 0 || y.bigrams.length === 0) return false;
+    if (x.bigrams[0] !== y.bigrams[0]) return false;
+    return dice(x.bigrams, y.bigrams) >= 0.5;
+  };
+  if (a.base.length >= 3 && a.base === b.base && cjkOk(a, b)) {
     score = 1;
     reason = "base-title-equal";
-  } else if (a.base.length >= 5 && b.base.length >= 5) {
+  } else if (a.base.length >= 5 && b.base.length >= 5 && cjkOk(a, b)) {
     const [shorter, longer] = a.base.length <= b.base.length ? [a.base, b.base] : [b.base, a.base];
     const remainder = longer.slice(shorter.length);
     // Containment only counts when one side is the other plus a tiny typo/edition suffix

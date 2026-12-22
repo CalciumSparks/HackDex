@@ -30,7 +30,7 @@ npm run build && npm start
 | `npm run verify -- --limit 200` | 校验官网 / 报名链接可达性（HEAD→GET 兜底），写回 `link_status` |
 | `npm run stats` | 索引健康报告：来源、字段覆盖率、状态分布、数据质量指标 |
 | `npm run export` | 导出静态 `data/export/events.json`、`closing.json`、`feed.xml`、`categories.json` |
-| `npm test` | 36 个单元 + 端到端测试（奖金/日期/报名费解析、去重评分、地理编码、状态机、FTS 中文检索） |
+| `npm test` | 37 个单元 + 端到端测试（奖金/日期/报名费解析、去重评分、地理编码、状态机、FTS 中文检索） |
 | `npm run typecheck` | TypeScript 全量类型检查 |
 
 > 定时采集：用系统 cron / Windows 任务计划程序每 6 小时执行一次 `npm run ingest && npm run verify && npm run export` 即可。所有写入都是幂等的，重复运行只会更新发生变化的记录。
@@ -55,6 +55,16 @@ npm run build && npm start
 | `/sitemap.xml` · `/robots.txt` · `/manifest.webmanifest` | SEO 与 PWA 基础 |
 
 ---
+
+## 增长期（v0.2）
+
+- **订阅源（RSS / Atom / ICS / JSON）**：`/api/feeds/{rss,atom,ics,json}?<任意搜索参数>` 为公开订阅源；搜索页工具栏的「订阅更新」把当前筛选保存为一个订阅（`POST /api/subscribe`），生成 `/api/feeds/saved/{token}/{kind}` 链接，可随时 `DELETE /api/subscribe/{token}` 退订；`/feeds` 页列出预设订阅源与用法。`npx tsx src/cli/remind.ts --days 7` 输出临近截止报告。
+- **新数据源**：WaytoAGI 活动日历、Hackathon Radar（共 10 个来源）。
+- **主办方认领与纠错**：赛事详情页的「我是主办方 · 认领 / 更正」「纠错」表单 → `/api/claims`、`/api/corrections`；`/admin/claims` 审核队列（批准 / 拒绝 / 重新打开）。审核不会直接改赛事数据，只做标记。
+- **信息变更追踪**：每次采集时对 12 个关键字段做前后对比，写入 `event_changes`；详情页显示「最近变动」，`/api/feeds/changes` 提供 RSS。
+- **通知**：`src/lib/notify.ts` 的 `sendEmail` 在配置 `HACKDEX_WEBHOOK_URL` 时 POST 到 webhook，否则安全跳过并记录日志（不引入新依赖）；`src/cli/notify.ts` 向订阅邮箱发送截止摘要；`/submit` 可选填邮箱用于截止前提醒。
+- **SEO 落地页与动态 OG**：`/cities/[城市]`、`/topics/[赛道]`、`/countries/[代码]` 由索引实时生成（ItemList + BreadcrumbList JSON-LD、canonical、分页、相关链接），`/landing` 汇总；`/opengraph-image` 与 `/events/[slug]/opengraph-image` 用 `next/og` 动态生成 1200×630 卡片；`sitemap.xml` 收录城市 / 国家 / 赛道专题页。
+- **搜索补齐**：大洲 / 国家 / 城市筛选与分面、状态分面（选「已结束」时自动放开 live 范围）、报名费分面、地理回填（30+ 高校 / 场馆名 → 城市推断、国家码 → 大洲补全）。
 
 ## 架构
 
@@ -100,7 +110,7 @@ data/
 
 ---
 
-## 数据源（8 个）
+## 数据源（10 个）
 
 | 来源 | 方式 | 可信度 | 角色 |
 | --- | --- | --- | --- |
@@ -109,6 +119,8 @@ data/
 | **Devfolio** | 列表页 `__NEXT_DATA__` + 公开详情 API 补全简介/地点/队伍 | 0.85 | 印度与亚太线下赛事 + 细节字段 |
 | **DoraHacks** | 官方 RSS `feed.xml`（结构化 `dh:*` 扩展） | 0.85 | Web3 / 前沿科技 |
 | **HackerTrip** | 首页 RSC flight 载荷中的 `initialHackathons`（约 65 场） | 0.80 | 中文优先、国内线下 + 自带高德坐标 |
+| **WaytoAGI 活动日历** | 公开 `/api/events` 列表 + 活动详情页内嵌 JSON-LD（仅赛事类活动） | 0.78 | 中文 AI 社区日历，补充国内 AI 赛事 |
+| **Hackathon Radar** | 公开 upcoming 数据库页内嵌列表（最多 8 页） | 0.72 | 跨平台聚合补充（含 Luma 等来源），原始来源合并胜出 |
 | **黑客松.com 开放数据** | 每日更新的 `api/search.json`（1800+ 条，保留活跃窗口） | 0.80 | 中文结构化数据（天池/魔搭/赛氪/WaytoAGI 等） |
 | **Unstop** | 公开 `api/public/opportunity/search-result`（按结束时间排序，整页过期即停） | 0.72 | 印度校园线下赛事 |
 | **HackathonWeekly** | 公开 `/api/events` | 0.65 | 社区活动补充 |

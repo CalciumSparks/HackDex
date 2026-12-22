@@ -15,7 +15,7 @@ import { countryByCode } from "@/lib/geo";
 import { EventCard } from "@/components/EventCard";
 import { FilterSidebar } from "@/components/FilterSidebar";
 import { SearchBar } from "@/components/SearchBar";
-import { SortSelect, MobileFiltersToggle } from "@/components/SortSelect";
+import { SortSelect, MobileFiltersToggle, SubscribeButton } from "@/components/SortSelect";
 import { ViewTabs } from "@/components/ViewTabs";
 import { Pagination, Chips } from "@/components/Pagination";
 import { HomeHero, QuickLinks } from "@/components/HomeHero";
@@ -144,6 +144,9 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
                 </Link>
               )}
               <SortSelect value={query.sort} />
+              <div className="hidden sm:block">
+                <SubscribeButton sp={sp} />
+              </div>
               <ViewTabs sp={sp} active="list" />
             </div>
 

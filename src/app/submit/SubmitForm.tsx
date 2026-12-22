@@ -121,9 +121,13 @@ export function SubmitForm() {
           <input name="submitter" maxLength={120} className={input} placeholder="怎么称呼你" />
         </Field>
         <Field label="联系方式" hint="可选，仅用于审核时向你确认信息">
-          <input name="contact" maxLength={200} className={input} placeholder="邮箱 / 微信 / X 用户名" />
+          <input name="contact" maxLength={200} className={input} placeholder="微信号 / X 用户名" />
         </Field>
       </div>
+
+      <Field label="邮箱（可选，截止前提醒）" hint="仅用于报名截止前的一封提醒，不会公开">
+        <input name="email" type="email" maxLength={254} className={input} placeholder="you@example.com" inputMode="email" autoComplete="email" />
+      </Field>
 
       {result && !result.ok ? (
         <p role="alert" className="rounded-xl border border-accent/30 bg-accent-soft px-3 py-2 text-[13px] font-medium text-accent">{result.message}</p>

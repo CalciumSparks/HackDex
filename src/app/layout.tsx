@@ -178,7 +178,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               <div className="text-[12px] font-semibold uppercase tracking-wider text-faint">数据</div>
               <ul className="mt-3 space-y-2 text-[13.5px] text-muted">
                 <li><Link className="hover:text-ink" href="/sources">数据源与核验</Link></li>
+                <li><Link className="hover:text-ink" href="/feeds">订阅源（RSS / ICS）</Link></li>
+                <li><Link className="hover:text-ink" href="/landing">专题：城市 / 赛道 / 国家</Link></li>
                 <li><Link className="hover:text-ink" href="/admin/merge">疑似重复队列</Link></li>
+                <li><Link className="hover:text-ink" href="/admin/claims">认领与纠错队列</Link></li>
                 <li><Link className="hover:text-ink" href="/submit">提交 / 纠错</Link></li>
                 <li><Link className="hover:text-ink" href="/api/events">开放 JSON API</Link></li>
               </ul>

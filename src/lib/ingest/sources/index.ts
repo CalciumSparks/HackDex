@@ -8,6 +8,8 @@ import * as unstop from "./unstop";
 import * as hackertrip from "./hackertrip";
 import * as hackathonweekly from "./hackathonweekly";
 import * as hackathoncom from "./hackathoncom";
+import * as waytoagi from "./waytoagi";
+import * as hackathonradar from "./hackathonradar";
 
 export interface SourceEntry extends SourceAdapter {
   source: SourceDef;
@@ -23,6 +25,8 @@ export const ADAPTERS: Record<string, SourceEntry> = {
   hackertrip: { source: hackertrip.SOURCE, fetch: hackertrip.fetchHackertrip },
   hackathonweekly: { source: hackathonweekly.SOURCE, fetch: hackathonweekly.fetchHackathonWeekly },
   hackathoncom: { source: hackathoncom.SOURCE, fetch: hackathoncom.fetchHackathonCom },
+  waytoagi: { source: waytoagi.SOURCE, fetch: waytoagi.fetchWaytoagi },
+  hackathonradar: { source: hackathonradar.SOURCE, fetch: hackathonradar.fetchHackathonRadar },
 };
 
 export const ADAPTER_IDS = Object.keys(ADAPTERS);

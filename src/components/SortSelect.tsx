@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { SORT_LABELS, type SortKey } from "@/lib/search";
+import { SubscribeDialog } from "@/components/SubscribeDialog";
 
 export function SortSelect({ value, basePath = "/" }: { value: string; basePath?: string }) {
   const router = useRouter();
@@ -74,4 +75,21 @@ export function MobileFiltersToggle({ children, label = "筛选条件" }: { chil
       </div>
     </details>
   );
+}
+
+/**
+ * "订阅更新" button for the search toolbar.
+ * Pass the page's resolved search params (`sp`); the dialog turns the current filters
+ * (minus `page` / `size`) into a saved subscription and shows RSS / ICS / JSON / Atom links.
+ */
+export function SubscribeButton({
+  sp,
+  label = "订阅更新",
+  className,
+}: {
+  sp: Record<string, string | string[] | undefined>;
+  label?: string;
+  className?: string;
+}) {
+  return <SubscribeDialog sp={sp} triggerLabel={label} className={className} />;
 }
