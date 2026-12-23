@@ -212,6 +212,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 <li><Link className="hover:text-ink" href="/api/docs">开放 API 文档（v1）</Link></li>
                 <li><Link className="hover:text-ink" href="/api/events">开放 JSON API（旧版）</Link></li>
                 <li><Link className="hover:text-ink" href="/admin/teams">组队帖管理</Link></li>
+                <li><Link className="hover:text-ink" href="/admin/organizer">主办方编辑链接</Link></li>
               </ul>
             </div>
             <div>

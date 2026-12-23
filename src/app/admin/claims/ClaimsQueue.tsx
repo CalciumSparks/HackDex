@@ -86,6 +86,7 @@ export function ClaimsQueue({
   const [error, setError] = useState<string | null>(null);
   const [showResolved, setShowResolved] = useState(false);
   const [notes, setNotes] = useState<Record<string, string>>({});
+  const [issued, setIssued] = useState<{ token: string; path: string; expires_at: string; organizer: string } | null>(null);
 
   async function act(action: "approve" | "reject" | "resolve" | "reopen", kind: "claim" | "correction", id: number) {
     const key = `${kind}:${id}:${action}`;
@@ -98,8 +99,11 @@ export function ClaimsQueue({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action, kind, id, reviewer_note }),
       });
-      const data = (await res.json()) as { ok: boolean; error?: string };
+      const data = (await res.json()) as { ok: boolean; error?: string; organizer_token?: { token: string; path: string; expires_at: string } };
       if (!res.ok || !data.ok) setError(data.error ?? "操作失败");
+      if (data.ok && data.organizer_token) {
+        setIssued({ ...data.organizer_token, organizer: "已通过认领的主办方" });
+      }
       startTransition(() => router.refresh());
     } catch {
       setError("网络异常");
@@ -123,6 +127,33 @@ export function ClaimsQueue({
       </div>
 
       {error ? <p role="alert" className="mt-4 rounded-xl border border-accent/30 bg-accent-soft px-3 py-2 text-[13px] font-medium text-accent">{error}</p> : null}
+
+      {issued ? (
+        <div className="mt-4 rounded-card border-2 border-green/40 bg-green-soft/40 p-4">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <div className="text-[14px] font-bold text-ink">认领已通过 · 主办方自助编辑链接已签发</div>
+              <p className="mt-1 text-[12.5px] leading-relaxed text-muted">把下面的链接发给已核验的主办方（只显示这一次，服务端只保存哈希）。对方可在链接有效期内在自助后台修改标题、日期、截止时间、形式、地点、奖金、链接、资格、队伍规模和报名费——每次修改都会记入「最近变动」。</p>
+            </div>
+            <button type="button" onClick={() => setIssued(null)} className="rounded-lg border border-line bg-surface px-2.5 py-1 text-[12px] font-medium text-muted hover:text-ink">关闭</button>
+          </div>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <code className="min-w-0 flex-1 break-all rounded-lg bg-ink px-3 py-2 font-mono text-[12px] text-white">{typeof window !== "undefined" ? window.location.origin : ""}{issued.path}</code>
+            <button
+              type="button"
+              onClick={() => {
+                const url = `${window.location.origin}${issued.path}`;
+                if (navigator.clipboard?.writeText) void navigator.clipboard.writeText(url).catch(() => {});
+              }}
+              className="h-[36px] rounded-xl bg-ink px-4 text-[13px] font-semibold text-white hover:bg-accent"
+            >
+              复制链接
+            </button>
+            <a href={issued.path} target="_blank" rel="noreferrer" className="inline-flex h-[36px] items-center rounded-xl border border-line bg-surface px-3.5 text-[13px] font-semibold hover:border-ink">打开自助后台</a>
+          </div>
+          <p className="mt-2 font-mono text-[11.5px] text-faint">有效期至 {issued.expires_at.slice(0, 10)} · 可在 /admin/organizer 查看或吊销</p>
+        </div>
+      ) : null}
 
       {totalPending === 0 ? (
         <div className="mt-6 rounded-card border border-dashed border-line-strong bg-surface/60 px-6 py-14 text-center">

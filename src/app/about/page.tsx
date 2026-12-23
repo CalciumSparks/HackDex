@@ -16,7 +16,7 @@ const PRINCIPLES = [
 const ROADMAP = [
   { phase: "MVP · 现在", items: ["8 个公开数据源", "归一化与去重合并", "列表 + 日历 + 地图三视图", "字段级溯源详情页", "疑似重复审核队列"], done: true },
   { phase: "增长期", items: ["订阅提醒：RSS / ICS / Atom / JSON 订阅源与截止提醒", "新增来源：WaytoAGI 活动日历、Hackathon Radar", "主办方认领、纠错与信息变更追踪", "城市 / 赛道 / 国家专题落地页与动态 OG 图"], done: true },
-  { phase: "平台期", items: ["开放 API v1（限流 + API Key + OpenAPI 文档）与 MCP Server", "个性化推荐、收藏与“我的 HackDex”", "找队友与作品展示、E2E 自动化测试", "月度数据报告、排行榜与截止提醒去重"], done: true },
+  { phase: "平台期", items: ["开放 API v1（限流 + API Key + OpenAPI 文档）与 MCP Server", "个性化推荐、收藏与“我的 HackDex”", "主办方自助后台（认领通过后自助编辑）、找队友与作品展示", "月度数据报告、排行榜与截止提醒去重"], done: true },
 ];
 
 export default function AboutPage() {

@@ -32,7 +32,7 @@ npm run build && npm start
 | `npm run digest` | 生成并保存月度数据报告（`digest_runs` + `data/export/report-YYYY-MM.md` + `reports.json`） |
 | `npm run mcp` | 启动 MCP stdio server（`--db <path>` 可指定数据库） |
 | `npm run export` | 导出静态 `data/export/events.json`、`closing.json`、`feed.xml`、`categories.json` |
-| `npm test` | 48 个测试：单元 + 端到端（解析、去重、地理、状态机、FTS、API v1 限流、MCP 握手） |
+| `npm test` | 50 个测试：单元 + 端到端（解析、去重、地理、状态机、FTS、API v1 限流、MCP 握手、主办方自助编辑） |
 | `npm run typecheck` | TypeScript 全量类型检查 |
 
 > 定时采集：用系统 cron / Windows 任务计划程序每 6 小时执行一次 `npm run ingest && npm run verify && npm run export` 即可。所有写入都是幂等的，重复运行只会更新发生变化的记录。
@@ -224,6 +224,7 @@ data/
 - **个性化推荐与收藏**：赛事卡片 / 详情页的收藏按钮、「不感兴趣」、`localStorage` 中的兴趣画像（收藏 / 浏览 / 关注赛道），首页 `为你推荐` 区块（无画像时显示兴趣 onboarding），`/me` 管理收藏、浏览记录、关注与推荐。全部在本机浏览器完成，无需登录。
 - **找队友与作品展示**：`/teams` 与 `/events/[slug]/team` 组队帖（发布、按赛事筛选、自动过期、后台关闭）；`/projects` 与 `/events/[slug]/projects`、`/projects/[id]` 作品集（提交后返回 `owner_token` 用于编辑 / 删除，服务端校验）。`/admin/teams` 管理组队帖。
 - **数据报告与排行榜**：`/reports` 实时排行榜（奖金榜 / 截止榜 / 多源印证榜 / 热门赛道 / 热门城市与赛道）与月度数据报告；`/reports/[period]` 历史归档；`npm run digest` 生成并持久化月度快照（`digest_runs` + `data/export/report-YYYY-MM.md`）；`/api/reports/latest`、`/api/reports/[period]`。
+- **主办方自助后台**：认领审核通过时自动签发一次性编辑链接（`/organizer/[token]`，服务端只存 sha256 哈希，180 天有效，可吊销）。主办方可在自助页修改 13 个白名单字段（标题、主办方、起止 / 截止日期、形式、城市、奖金、官方 / 报名链接、参赛资格、队伍规模、报名费），服务端逐字段校验并写入 `event_changes`、设置 `manual_override=1`（自动采集不再覆盖）；`/admin/organizer` 可查看 / 吊销 / 重新签发。API：`GET|PATCH /api/organizer/[token]`、`POST /api/admin/organizer`。
 - **截止提醒去重**：`src/cli/remind.ts` 增加 `--mark-sent`（按 (订阅, 赛事, 期限分桶) 写入 `notification_log` 去重）、`--watch --every N` 守护循环与 `already_notified` 标记。
 - **测试**：`npm test` 现为 48 个测试（37 单元 + 9 API v1 + 2 MCP），CI 额外运行 `tests/mcp.test.ts`。
 

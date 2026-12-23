@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getDb, nowIso } from "@/lib/db";
+import { mintOrganizerToken } from "@/lib/organizer";
 
 export const dynamic = "force-dynamic";
 
@@ -58,6 +59,17 @@ export async function POST(req: Request) {
 
   if (body.kind === "claim") {
     db.prepare("UPDATE claims SET status = ?, reviewer_note = COALESCE(?, reviewer_note), reviewed_at = ? WHERE id = ?").run(next, note || null, now, id);
+    // Approving a claim mints a one-time organizer edit link (shown once in the response; only its hash is stored).
+    if (next === "approved") {
+      const claim = db.prepare("SELECT id, event_id, organizer_name, contact_email FROM claims WHERE id = ?").get(id) as { id: number; event_id: number; organizer_name: string; contact_email: string | null } | undefined;
+      if (claim) {
+        const existing = db.prepare("SELECT id FROM organizer_tokens WHERE claim_id = ? AND revoked_at IS NULL AND expires_at > ?").get(claim.id, now) as { id: number } | undefined;
+        if (!existing) {
+          const minted = mintOrganizerToken(db, { eventId: claim.event_id, claimId: claim.id, organizerName: claim.organizer_name, contactEmail: claim.contact_email }, new Date(now));
+          return NextResponse.json({ ok: true, status: next, organizer_token: { token: minted.token, path: `/organizer/${minted.token}`, expires_at: minted.expiresAt, note: "把这条编辑链接发给认领人；只显示这一次。" } });
+        }
+      }
+    }
   } else {
     db.prepare("UPDATE corrections SET status = ?, reviewed_at = ? WHERE id = ?").run(next, now, id);
   }

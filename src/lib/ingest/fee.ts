@@ -210,10 +210,15 @@ export function parseFeeText(text: string | null | undefined): FeeParsed {
 export function parseFeeInput(raw: string | null | undefined): FeeParsed {
   if (!raw) return EMPTY_FEE;
   const s = raw.trim();
+  if (!s) return EMPTY_FEE;
   if (/^(免费|free|0|none|无|不需要)$/i.test(s)) return { cost: "free", amount: 0, currency: null, cny: 0, perTeam: false, evidence: s };
+  // Structured input: run the amount parser first so "免费，但需缴纳 ¥100 押金" stays paid…
   const parsed = parseFeeText(`报名费 ${s}`);
   if (parsed.cost !== "unknown") return { ...parsed, evidence: s.slice(0, 120) };
   const amounts = extractAmounts(s);
   if (amounts.length > 0) return { cost: "paid", amount: amounts[0].amount, currency: amounts[0].currency, cny: null, perTeam: PER_TEAM.test(s), evidence: s.slice(0, 120) };
-  return { cost: "paid", amount: null, currency: null, cny: null, perTeam: false, evidence: s.slice(0, 120) };
+  // …then treat a free-word value ("免费活动", "免费入场") as free.
+  if (/免费|不收费|免报名费|\bfree\b/i.test(s)) return { cost: "free", amount: 0, currency: null, cny: 0, perTeam: false, evidence: s.slice(0, 120) };
+  // Unrecognised text without any free/amount signal is not assumed to be paid.
+  return EMPTY_FEE;
 }

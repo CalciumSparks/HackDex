@@ -509,3 +509,12 @@ test("CJK titles sharing only a Latin acronym do NOT match by base title", () =>
   const s2 = scorePair(c, d);
   assert.ok(eligibleForAutoMerge({ total: s2.total, titleScore: s2.titleScore, reasons: s2.reasons }));
 });
+
+test("parseFeeInput: free-word variants and unknown text", () => {
+  assert.equal(parseFeeInput("免费活动").cost, "free");
+  assert.equal(parseFeeInput("免费入场").cost, "free");
+  assert.equal(parseFeeInput("免费参加").cost, "free");
+  assert.equal(parseFeeInput("Free to enter").cost, "free");
+  assert.equal(parseFeeInput("免费，但需缴纳 ¥100 押金").cost, "paid");
+  assert.equal(parseFeeInput("如果我说了算").cost, "unknown");
+});
