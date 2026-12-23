@@ -256,6 +256,21 @@ CREATE TABLE IF NOT EXISTS digest_runs (
   UNIQUE (kind, period_key)
 );
 
+CREATE TABLE IF NOT EXISTS organizer_tokens (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  event_id INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  claim_id INTEGER,
+  token_hash TEXT NOT NULL,
+  token_prefix TEXT NOT NULL,
+  organizer_name TEXT NOT NULL,
+  contact_email TEXT,
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  last_used_at TEXT,
+  revoked_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_organizer_tokens_event ON organizer_tokens(event_id);
+
 CREATE TABLE IF NOT EXISTS claims (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   event_id INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
