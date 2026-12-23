@@ -208,6 +208,16 @@ CREATE TABLE IF NOT EXISTS subscriptions (
   last_access_at TEXT
 );
 
+CREATE TABLE IF NOT EXISTS digest_runs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind TEXT NOT NULL,
+  period_key TEXT NOT NULL,
+  stats TEXT NOT NULL,
+  report_md TEXT,
+  created_at TEXT NOT NULL,
+  UNIQUE (kind, period_key)
+);
+
 CREATE TABLE IF NOT EXISTS claims (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   event_id INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
