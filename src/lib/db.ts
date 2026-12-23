@@ -233,9 +233,102 @@ CREATE TABLE IF NOT EXISTS users (
   display_name TEXT NOT NULL,
   email TEXT,
   token TEXT NOT NULL UNIQUE,
+  role TEXT NOT NULL DEFAULT 'user',
+  password_salt TEXT,
+  password_hash TEXT,
+  bio TEXT,
+  city TEXT,
+  skills TEXT,
+  website TEXT,
+  banned_until TEXT,
   created_at TEXT NOT NULL,
   last_seen_at TEXT
 );
+
+CREATE TABLE IF NOT EXISTS auth_sessions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  token_hash TEXT NOT NULL UNIQUE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  user_agent TEXT,
+  ip TEXT,
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  revoked_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_auth_sessions_user ON auth_sessions(user_id);
+
+CREATE TABLE IF NOT EXISTS audit_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  actor_id INTEGER,
+  actor_label TEXT,
+  action TEXT NOT NULL,
+  target_type TEXT,
+  target_id TEXT,
+  detail TEXT,
+  ip TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_audit_log_created ON audit_log(created_at);
+CREATE INDEX IF NOT EXISTS idx_audit_log_target ON audit_log(target_type, target_id);
+
+CREATE TABLE IF NOT EXISTS post_reports (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  target_type TEXT NOT NULL,
+  target_id INTEGER NOT NULL,
+  reason TEXT NOT NULL,
+  detail TEXT,
+  reporter_key TEXT,
+  status TEXT NOT NULL DEFAULT 'pending',
+  created_at TEXT NOT NULL,
+  resolved_at TEXT,
+  resolver_id INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS notifications (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  title TEXT NOT NULL,
+  body TEXT,
+  link TEXT,
+  read_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, read_at);
+
+CREATE TABLE IF NOT EXISTS rate_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  bucket TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_rate_events_bucket ON rate_events(bucket, subject, created_at);
+
+CREATE TABLE IF NOT EXISTS post_comments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  target_type TEXT NOT NULL,
+  target_id INTEGER NOT NULL,
+  user_id INTEGER,
+  author_name TEXT NOT NULL,
+  body TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'published',
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_post_comments_target ON post_comments(target_type, target_id);
+
+CREATE TABLE IF NOT EXISTS moderation_actions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  target_type TEXT NOT NULL,
+  target_id INTEGER NOT NULL,
+  action TEXT NOT NULL,
+  actor_id INTEGER,
+  actor_label TEXT,
+  note TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_moderation_target ON moderation_actions(target_type, target_id);
+CREATE INDEX IF NOT EXISTS idx_moderation_created ON moderation_actions(created_at);
+
 
 CREATE TABLE IF NOT EXISTS notification_log (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -367,6 +460,28 @@ function migrateColumns(db: DatabaseSync): void {
   ensure("submissions", "fee_raw", "fee_raw TEXT");
   ensure("projects", "owner_token", "owner_token TEXT");
   ensure("submissions", "email", "email TEXT");
+  ensure("submissions", "user_id", "user_id INTEGER");
+  ensure("submissions", "reviewer_note", "reviewer_note TEXT");
+  ensure("submissions", "status", "status TEXT NOT NULL DEFAULT 'pending'");
+  ensure("submissions", "event_id", "event_id INTEGER");
+  ensure("submissions", "reviewed_at", "reviewed_at TEXT");
+  ensure("team_posts", "user_id", "user_id INTEGER");
+  ensure("team_posts", "updated_at", "updated_at TEXT");
+  ensure("team_posts", "report_count", "report_count INTEGER NOT NULL DEFAULT 0");
+  ensure("projects", "user_id", "user_id INTEGER");
+  ensure("projects", "updated_at", "updated_at TEXT");
+  ensure("projects", "report_count", "report_count INTEGER NOT NULL DEFAULT 0");
+  ensure("projects", "featured", "featured INTEGER NOT NULL DEFAULT 0");
+  ensure("events", "featured", "featured INTEGER NOT NULL DEFAULT 0");
+  ensure("events", "curated_note", "curated_note TEXT");
+  ensure("users", "role", "role TEXT NOT NULL DEFAULT 'user'");
+  ensure("users", "password_salt", "password_salt TEXT");
+  ensure("users", "password_hash", "password_hash TEXT");
+  ensure("users", "bio", "bio TEXT");
+  ensure("users", "city", "city TEXT");
+  ensure("users", "skills", "skills TEXT");
+  ensure("users", "website", "website TEXT");
+  ensure("users", "banned_until", "banned_until TEXT");
 }
 
 export function dbPath(): string {
