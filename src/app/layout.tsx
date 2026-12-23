@@ -28,6 +28,9 @@ export const viewport: Viewport = {
 
 const NAV = [
   { href: "/", label: "发现", icon: "compass" },
+  { href: "/reports", label: "报告", icon: "chart" },
+  { href: "/teams", label: "组队", icon: "users" },
+  { href: "/projects", label: "作品", icon: "folder" },
   { href: "/calendar", label: "日历", icon: "calendar" },
   { href: "/map", label: "地图", icon: "map" },
   { href: "/sources", label: "数据源", icon: "database" },
@@ -67,6 +70,25 @@ function NavIcon({ name, className }: { name: string; className?: string }) {
         <svg {...common}>
           <path d="M12 21s7-6.1 7-11.5A7 7 0 0 0 5 9.5C5 14.9 12 21 12 21z" />
           <circle cx="12" cy="9.5" r="2.4" />
+        </svg>
+      );
+    case "chart":
+      return (
+        <svg {...common}>
+          <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />
+        </svg>
+      );
+    case "users":
+      return (
+        <svg {...common}>
+          <circle cx="9" cy="8" r="3.2" />
+          <path d="M2.8 20c.5-3.2 3-5 6.2-5s5.7 1.8 6.2 5M16 5.2a3.2 3.2 0 0 1 0 6.3M21.2 20c-.3-2.2-1.5-3.8-3.4-4.6" />
+        </svg>
+      );
+    case "folder":
+      return (
+        <svg {...common}>
+          <path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
         </svg>
       );
     case "database":
@@ -172,6 +194,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 <li><Link className="hover:text-ink" href="/calendar">日历视图</Link></li>
                 <li><Link className="hover:text-ink" href="/map">地图视图</Link></li>
                 <li><Link className="hover:text-ink" href="/?closing=7&sort=deadline">7 天内截止</Link></li>
+                <li><Link className="hover:text-ink" href="/me">我的收藏与推荐</Link></li>
+                <li><Link className="hover:text-ink" href="/reports">数据报告与排行榜</Link></li>
+                <li><Link className="hover:text-ink" href="/teams">找队友</Link></li>
+                <li><Link className="hover:text-ink" href="/projects">作品展示</Link></li>
               </ul>
             </div>
             <div>
@@ -183,7 +209,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 <li><Link className="hover:text-ink" href="/admin/merge">疑似重复队列</Link></li>
                 <li><Link className="hover:text-ink" href="/admin/claims">认领与纠错队列</Link></li>
                 <li><Link className="hover:text-ink" href="/submit">提交 / 纠错</Link></li>
-                <li><Link className="hover:text-ink" href="/api/events">开放 JSON API</Link></li>
+                <li><Link className="hover:text-ink" href="/api/docs">开放 API 文档（v1）</Link></li>
+                <li><Link className="hover:text-ink" href="/api/events">开放 JSON API（旧版）</Link></li>
+                <li><Link className="hover:text-ink" href="/admin/teams">组队帖管理</Link></li>
               </ul>
             </div>
             <div>

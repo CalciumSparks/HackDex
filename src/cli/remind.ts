@@ -21,6 +21,7 @@ import {
   siteBaseUrl,
   subscriptionUrls,
   isValidToken,
+  getSubscriptionRow,
 } from "../lib/subscriptions";
 import { formatBeijing, formatDateRangeZh } from "../lib/format";
 
@@ -34,6 +35,9 @@ function arg(flag: string): string | null {
 }
 
 const JSON_OUT = process.argv.includes("--json");
+const WATCH = process.argv.includes("--watch");
+const MARK_SENT = process.argv.includes("--mark-sent");
+const INTERVAL_SEC = Math.max(15, Math.floor(Number(arg("--every") ?? 300)) || 300);
 const DAYS = Math.max(1, Math.min(60, Math.floor(Number(arg("--days") ?? 7)) || 7));
 const ONLY_TOKEN = arg("--token");
 const BASE = siteBaseUrl();
@@ -53,6 +57,8 @@ interface ClosingItem {
   end_date: string | null;
   start_at: string | null;
   url: string;
+  /** true when a prior run already recorded this (subscription, event, days-left bucket) reminder. */
+  already_notified: boolean;
 }
 
 interface SubReport {
@@ -80,6 +86,14 @@ function deadlineOf(e: EventView): { iso: string; kind: "reg_deadline" | "start_
   return null;
 }
 
+/** Days-left buckets so a subscription is reminded at most once per (event, bucket). */
+function reminderBucket(days: number): string {
+  if (days <= 1) return "d1";
+  if (days <= 3) return "d3";
+  if (days <= 7) return "d7";
+  return "later";
+}
+
 function daysUntil(iso: string): number {
   return Math.ceil((Date.parse(iso) - NOW.getTime()) / DAY_MS);
 }
@@ -89,9 +103,14 @@ function buildReport(): SubReport[] {
   try {
     const subs = listSubscriptions(db, BASE).filter((s) => !ONLY_TOKEN || s.token === ONLY_TOKEN);
     const reports: SubReport[] = [];
+    const sentStmt = db.prepare("SELECT 1 AS x FROM notification_log WHERE subscription_id = ? AND event_id = ? AND kind = ?");
+    const insertStmt = db.prepare("INSERT OR IGNORE INTO notification_log (subscription_id, event_id, kind, sent_at) VALUES (?,?,?,?)");
     for (const sub of subs) {
       const query = resolveSubscription(db, sub.token);
       if (!query) continue;
+      const subRow = getSubscriptionRow(db, sub.token);
+      if (!subRow) continue;
+      const subId = subRow.id;
       // Feeds export the whole result set, not a page.
       const all = searchAll(db, { ...query, page: 1, pageSize: 60, sort: query.sort === "relevance" ? "deadline" : query.sort }, NOW);
       const closing: ClosingItem[] = [];
@@ -101,6 +120,10 @@ function buildReport(): SubReport[] {
         if (!dl) continue;
         const d = daysUntil(dl.iso);
         if (d < 0 || d > DAYS) continue;
+        const bucket = reminderBucket(d);
+        const kind = `closing:${bucket}`;
+        const already = !!sentStmt.get(subId, e.id, kind);
+        if (MARK_SENT && !already && !JSON_OUT) insertStmt.run(subId, e.id, kind, NOW.toISOString());
         closing.push({
           id: e.id,
           slug: e.slug,
@@ -115,6 +138,7 @@ function buildReport(): SubReport[] {
           end_date: e.end_date,
           start_at: e.start_at,
           url: `${BASE}/events/${encodeURIComponent(e.slug)}`,
+          already_notified: already,
         });
       }
       closing.sort((a, b) => (a.days_left ?? 0) - (b.days_left ?? 0) || Date.parse(a.deadline_at) - Date.parse(b.deadline_at) || a.id - b.id);
@@ -140,6 +164,33 @@ function deadlineLine(it: ClosingItem): string {
 }
 
 function main() {
+  if (!WATCH) {
+    runOnce();
+    return;
+  }
+  console.log(`remind --watch: every ${INTERVAL_SEC}s, window ${DAYS} day(s), mark-sent=${MARK_SENT}. Ctrl+C to stop.`);
+  const tick = () => {
+    try {
+      runOnce(true);
+    } catch (e) {
+      console.error("[remind] tick failed:", e instanceof Error ? e.message : e);
+    }
+  };
+  tick();
+  setInterval(tick, INTERVAL_SEC * 1000);
+}
+
+function runOnce(quiet = false) {
+  if (quiet) {
+    // In watch mode only report the newly-reminded items (or an error), so the log stays small.
+    const reports = buildReport();
+    const fresh = reports.filter((r) => r.closing.some((c) => !c.already_notified));
+    if (fresh.length > 0) {
+      console.log(`[${new Date().toISOString()}] ${fresh.reduce((n, r) => n + r.closing.filter((c) => !c.already_notified).length, 0)} new reminder(s) across ${fresh.length} subscription(s)`);
+      for (const r of fresh) for (const it of r.closing.filter((c) => !c.already_notified)) console.log(`   · [${it.days_left}d] ${r.label} — ${it.title}`);
+    }
+    return;
+  }
   const reports = buildReport();
   const totalClosing = reports.reduce((n, r) => n + r.closing.length, 0);
 
@@ -177,7 +228,7 @@ function main() {
       console.log("   (nothing closing in this window)");
     } else {
       for (const it of r.closing) {
-        console.log(`   · [${it.days_left}d] ${it.title}`);
+        console.log(`   · [${it.days_left}d]${it.already_notified ? " (已提醒过)" : MARK_SENT ? " (新提醒)" : ""} ${it.title}`);
         console.log(`       ${deadlineLine(it)}${it.organizer ? ` · ${it.organizer}` : ""}`);
         console.log(`       ${it.url}`);
       }

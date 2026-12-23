@@ -40,6 +40,9 @@ jobs:
       - name: Unit & integration tests
         run: npm test
 
+      - name: MCP server smoke (stdio handshake, no database needed)
+        run: npx tsx --test tests/mcp.test.ts
+
       - name: Production build
         run: npm run build
 

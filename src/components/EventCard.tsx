@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { EventView } from "@/lib/types";
 import { categoryLabel } from "@/lib/taxonomy";
 import { Cover } from "./Cover";
+import { FavoriteButton } from "./FavoriteButton";
 import { cn, deadlineHint, feeLabel, formatCny, formatDateRangeZh, formatPrize, hostOf, modeLabel, statusLabel } from "@/lib/format";
 
 const STATUS_STYLE: Record<string, { chip: string; dot: string }> = {
@@ -89,6 +90,7 @@ export function EventCard({ e, featured = false, granular = false }: { e: EventV
       data-event-id={e.id}
     >
       <Link href={`/events/${e.slug}`} className="absolute inset-0 z-10" aria-label={e.title} />
+      <FavoriteButton eventId={e.id} variant="icon" className="absolute right-2.5 top-2.5 z-20" />
 
       <Cover
         src={e.cover_image}
@@ -159,15 +161,17 @@ export function EventCard({ e, featured = false, granular = false }: { e: EventV
 /** Compact row used on the detail page for related events and on the calendar list. */
 export function EventRowMini({ e }: { e: EventView }) {
   return (
-    <Link
-      href={`/events/${e.slug}`}
-      className="group flex min-w-0 items-center gap-3 rounded-xl border border-line bg-surface px-3.5 py-3 transition-colors hover:border-line-strong"
-    >
+    <div className="group relative flex min-w-0 items-center gap-3 rounded-xl border border-line bg-surface px-3.5 py-3 transition-colors hover:border-line-strong">
+      <Link
+        href={`/events/${e.slug}`}
+        className="group absolute inset-0 z-10 rounded-xl"
+        aria-label={e.title}
+      />
       <div className="w-11 shrink-0 text-center">
         <div className="font-mono text-[11px] uppercase text-faint">{e.start_date ? monthShort(e.start_date) : "TBA"}</div>
         <div className="font-mono text-[19px] font-bold leading-tight">{e.start_date ? Number(e.start_date.slice(8, 10)) : "—"}</div>
       </div>
-      <div className="min-w-0 flex-1">
+      <div className="pointer-events-none min-w-0 flex-1">
         <div className="truncate text-[14px] font-semibold group-hover:text-accent">{e.title}</div>
         <div className="mt-0.5 flex min-w-0 items-center gap-2 overflow-hidden whitespace-nowrap text-[12px] text-muted">
           <span className="shrink-0">{modeLabel(e.mode)}</span>
@@ -175,8 +179,9 @@ export function EventRowMini({ e }: { e: EventView }) {
           {e.prize_cny && e.prize_cny > 0 ? <span className="shrink-0 font-mono">· ¥{formatCny(e.prize_cny)}</span> : null}
         </div>
       </div>
+      <FavoriteButton eventId={e.id} variant="icon" className="relative z-20 shrink-0" />
       <StatusChip status={e.status} daysLeft={e.days_left} size="sm" />
-    </Link>
+    </div>
   );
 }
 

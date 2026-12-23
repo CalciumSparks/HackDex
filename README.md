@@ -29,8 +29,10 @@ npm run build && npm start
 | `npm run dedupe -- --merge <id>` / `--reject <id>` | 命令行合并 / 标记非重复 |
 | `npm run verify -- --limit 200` | 校验官网 / 报名链接可达性（HEAD→GET 兜底），写回 `link_status` |
 | `npm run stats` | 索引健康报告：来源、字段覆盖率、状态分布、数据质量指标 |
+| `npm run digest` | 生成并保存月度数据报告（`digest_runs` + `data/export/report-YYYY-MM.md` + `reports.json`） |
+| `npm run mcp` | 启动 MCP stdio server（`--db <path>` 可指定数据库） |
 | `npm run export` | 导出静态 `data/export/events.json`、`closing.json`、`feed.xml`、`categories.json` |
-| `npm test` | 37 个单元 + 端到端测试（奖金/日期/报名费解析、去重评分、地理编码、状态机、FTS 中文检索） |
+| `npm test` | 48 个测试：单元 + 端到端（解析、去重、地理、状态机、FTS、API v1 限流、MCP 握手） |
 | `npm run typecheck` | TypeScript 全量类型检查 |
 
 > 定时采集：用系统 cron / Windows 任务计划程序每 6 小时执行一次 `npm run ingest && npm run verify && npm run export` 即可。所有写入都是幂等的，重复运行只会更新发生变化的记录。
@@ -214,6 +216,16 @@ data/
 - 解析优先级：带金额的收费声明 > 明确免费 > 模糊收费；奖金 / 差旅 / 培训 / 住宿等语境里的金额不会被误判为报名费。
 
 ---
+
+## 平台期（v0.3）
+
+- **开放 API v1**：`/api/v1/events`（与搜索页相同的筛选参数 + `page_size`）、`/api/v1/events/[slug]`、`/api/v1/hackathons/closing?days=14`、`/api/v1/keys`（创建 / 列表 / 吊销 API Key）。匿名 60/min · 1000/day；免费 Key（`X-API-Key: hd_live_…`）120/min · 5000/day；partner 600/min · 50000/day。响应头带 `X-RateLimit-*`，超限 429 + `Retry-After`，CORS `*`，缓存头。`/api/v1/openapi.json` 提供 OpenAPI 3.1 描述，`/api/docs` 是可读文档页。
+- **MCP Server**：`npm run mcp`（stdio，`@modelcontextprotocol/sdk`）暴露 `search_hackathons` / `get_hackathon` / `closing_soon` / `list_sources` / `stats` 五个工具，AI 助手可直接查询本地 SQLite 索引；`--db <path>` 或 `HACKDEX_DB` 指定数据库。说明见 `src/mcp/README.md`。
+- **个性化推荐与收藏**：赛事卡片 / 详情页的收藏按钮、「不感兴趣」、`localStorage` 中的兴趣画像（收藏 / 浏览 / 关注赛道），首页 `为你推荐` 区块（无画像时显示兴趣 onboarding），`/me` 管理收藏、浏览记录、关注与推荐。全部在本机浏览器完成，无需登录。
+- **找队友与作品展示**：`/teams` 与 `/events/[slug]/team` 组队帖（发布、按赛事筛选、自动过期、后台关闭）；`/projects` 与 `/events/[slug]/projects`、`/projects/[id]` 作品集（提交后返回 `owner_token` 用于编辑 / 删除，服务端校验）。`/admin/teams` 管理组队帖。
+- **数据报告与排行榜**：`/reports` 实时排行榜（奖金榜 / 截止榜 / 多源印证榜 / 热门赛道 / 热门城市与赛道）与月度数据报告；`/reports/[period]` 历史归档；`npm run digest` 生成并持久化月度快照（`digest_runs` + `data/export/report-YYYY-MM.md`）；`/api/reports/latest`、`/api/reports/[period]`。
+- **截止提醒去重**：`src/cli/remind.ts` 增加 `--mark-sent`（按 (订阅, 赛事, 期限分桶) 写入 `notification_log` 去重）、`--watch --every N` 守护循环与 `already_notified` 标记。
+- **测试**：`npm test` 现为 48 个测试（37 单元 + 9 API v1 + 2 MCP），CI 额外运行 `tests/mcp.test.ts`。
 
 ## CI / CD
 

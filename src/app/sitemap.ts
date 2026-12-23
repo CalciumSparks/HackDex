@@ -22,6 +22,14 @@ export default function sitemap(): MetadataRoute.Sitemap {
     entries.push({ url: `${BASE}/?category=${c.slug}`, lastModified: now, changeFrequency: "daily", priority: 0.6 });
   }
   entries.push({ url: `${BASE}/landing`, lastModified: now, changeFrequency: "weekly", priority: 0.6 });
+  entries.push({ url: `${BASE}/reports`, lastModified: now, changeFrequency: "daily", priority: 0.8 });
+  entries.push({ url: `${BASE}/teams`, lastModified: now, changeFrequency: "daily", priority: 0.7 });
+  entries.push({ url: `${BASE}/projects`, lastModified: now, changeFrequency: "daily", priority: 0.7 });
+  entries.push({ url: `${BASE}/api/docs`, lastModified: now, changeFrequency: "weekly", priority: 0.6 });
+  const periods = db.prepare("SELECT period_key, MAX(created_at) AS created FROM digest_runs WHERE kind = 'monthly' GROUP BY period_key").all() as { period_key: string; created: string }[];
+  for (const p of periods) entries.push({ url: `${BASE}/reports/${p.period_key}`, lastModified: new Date(p.created), changeFrequency: "daily", priority: 0.7 });
+  const projRows = db.prepare("SELECT id, created_at FROM projects WHERE status = 'published' ORDER BY id DESC LIMIT 500").all() as { id: number; created_at: string }[];
+  for (const p of projRows) entries.push({ url: `${BASE}/projects/${p.id}`, lastModified: new Date(p.created_at), changeFrequency: "weekly", priority: 0.5 });
   entries.push({ url: `${BASE}/feeds`, lastModified: now, changeFrequency: "weekly", priority: 0.7 });
   const rows = db
     .prepare("SELECT slug, updated_at FROM events WHERE is_active = 1 AND merged_into IS NULL ORDER BY COALESCE(start_date, '9999') ASC")

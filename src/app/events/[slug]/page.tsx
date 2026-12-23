@@ -9,6 +9,8 @@ import { EventCard, StatusChip } from "@/components/EventCard";
 import { cn, deadlineHint, feeLabel, formatBeijing, formatCny, formatDateRangeZh, formatDateZh, hostOf, modeLabel, statusLabel } from "@/lib/format";
 import { changesForEvent, changeFieldLabel, changeSummary } from "@/lib/changes";
 import { ClaimButtons } from "./ClaimButtons";
+import { FavoriteButton } from "@/components/FavoriteButton";
+import { RecordView } from "@/components/RecordView";
 
 export const dynamic = "force-dynamic";
 
@@ -125,7 +127,9 @@ export default async function EventDetailPage({ params }: Props) {
                 {ev.source_count} 个来源交叉印证
               </span>
             ) : null}
+            <FavoriteButton eventId={ev.id} variant="chip" />
           </div>
+          <RecordView eventId={ev.id} />
           <h1 className="mt-3 text-[26px] font-bold leading-[1.2] tracking-[-0.025em] sm:text-[34px]">{ev.title}</h1>
           {ev.title_alt ? <p className="mt-1.5 text-[15px] text-muted">{ev.title_alt}</p> : null}
 
@@ -202,6 +206,18 @@ export default async function EventDetailPage({ params }: Props) {
       {/* Body */}
       <div className="mt-8 grid gap-8 lg:grid-cols-[minmax(0,1fr)_300px]">
         <div className="min-w-0 space-y-8">
+          {/* Community entry links */}
+          <div className="flex flex-wrap gap-2">
+            <Link href={`/events/${ev.slug}/team`} className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface px-3.5 py-2 text-[13px] font-semibold text-ink transition-colors hover:border-ink">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><circle cx="9" cy="8" r="3.2" /><path d="M2.8 20c.5-3.2 3-5 6.2-5s5.7 1.8 6.2 5M16 5.2a3.2 3.2 0 0 1 0 6.3M21.2 20c-.3-2.2-1.5-3.8-3.4-4.6" /></svg>
+              找队友 · 组队帖
+            </Link>
+            <Link href={`/events/${ev.slug}/projects`} className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface px-3.5 py-2 text-[13px] font-semibold text-ink transition-colors hover:border-ink">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>
+              作品展示
+            </Link>
+          </div>
+
           {/* Fields with provenance */}
           <section>
             <h2 className="mb-2 flex items-center gap-2 text-[17px] font-bold">

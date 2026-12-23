@@ -5,11 +5,15 @@ import { getDb } from "@/lib/db";
 import {
   parseSearchParams,
   searchEvents,
+  searchAll,
   getIndexStats,
   queryToParams,
+  DEFAULT_QUERY,
   type SearchQuery,
   type SearchResult,
 } from "@/lib/search";
+import { toLightEvent, type LightEvent } from "@/lib/recommend";
+import { Recommendations } from "@/components/Recommendations";
 import { activeChips, paramFirst, paramList } from "@/lib/url";
 import { countryByCode } from "@/lib/geo";
 import { EventCard } from "@/components/EventCard";
@@ -64,6 +68,11 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
 
   // Only the top 2 results get the featured treatment on the first page of the unfiltered landing view.
   const featuredCount = isLanding && result.page === 1 ? 2 : 0;
+  // Lightweight live candidates for the client-side "为你推荐" block (only on the landing view, page 1).
+  const recCandidates: LightEvent[] =
+    isLanding && result.page === 1
+      ? searchAll(db, { ...DEFAULT_QUERY, sort: "relevance" }).slice(0, 150).map(toLightEvent)
+      : [];
   // Deadlines sorted ascending: show the exact day count on every card instead of "报名中".
   const granular = query.sort === "deadline" || query.closingIn !== null;
 
@@ -167,6 +176,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
                     <EventCard key={e.id} e={e} featured={i < featuredCount} granular={granular} />
                   ))}
                 </div>
+                {isLanding && result.page === 1 && recCandidates.length > 0 ? <Recommendations candidates={recCandidates} /> : null}
                 <Pagination sp={sp} page={result.page} pages={result.pages} />
                 <div className="mt-5 flex flex-wrap items-center justify-between gap-2 text-[12px] text-faint">
                   <span>
