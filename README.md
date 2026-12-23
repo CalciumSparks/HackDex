@@ -32,7 +32,7 @@ npm run build && npm start
 | `npm run digest` | 生成并保存月度数据报告（`digest_runs` + `data/export/report-YYYY-MM.md` + `reports.json`） |
 | `npm run mcp` | 启动 MCP stdio server（`--db <path>` 可指定数据库） |
 | `npm run export` | 导出静态 `data/export/events.json`、`closing.json`、`feed.xml`、`categories.json` |
-| `npm test` | 75 个测试：单元 + 端到端（解析、去重、地理、状态机、FTS、API v1 限流、MCP 握手、主办方自助编辑、账号认证、发帖 / 评论 / 举报、后台事件与投稿审核） |
+| `npm test` | 82 个测试：单元 + 端到端（解析、去重、地理、状态机、FTS、API v1 限流、MCP 握手、主办方自助编辑、账号认证、发帖 / 评论 / 举报、后台事件与投稿审核） |
 | `npm run typecheck` | TypeScript 全量类型检查 |
 
 > 定时采集：用系统 cron / Windows 任务计划程序每 6 小时执行一次 `npm run ingest && npm run verify && npm run export` 即可。所有写入都是幂等的，重复运行只会更新发生变化的记录。
@@ -112,7 +112,7 @@ data/
 
 ---
 
-## 数据源（13 个）
+## 数据源（16 个）
 
 | 来源 | 方式 | 可信度 | 角色 |
 | --- | --- | --- | --- |
@@ -126,6 +126,9 @@ data/
 | **ETHGlobal** | `/events` 页 RSC flight 载荷（仅 hackathon） | 0.90 | 以太坊生态旗舰黑客松 |
 | **Hack Club Hackathons** | 公开 JSON API（upcoming） | 0.78 | 高中生 / 青年线下赛，带经纬度 |
 | **Starfield Labs** | 列表页活动卡片（data-slot HTML 解析） | 0.74 | AI 专项黑客松（原 lablab.ai） |
+| **GitHub Awesome Lists** | 社区列表 README / listings.json（raw.githubusercontent.com） | 0.62 | 社区维护的全球赛事表 |
+| **高校官网通知公告** | 通知列表页 + 通知正文（哈工大 / 中科大 / 上交） | 0.86 | 校园竞赛的一手增量来源 |
+| **掘金 / 公众号文章** | 掘金公开搜索 + 帖子页；公众号已知链接正文 | 0.55 | 中文社区与公众号的报名首发 |
 | **黑客松.com 开放数据** | 每日更新的 `api/search.json`（1800+ 条，保留活跃窗口） | 0.80 | 中文结构化数据（天池/魔搭/赛氪/WaytoAGI 等） |
 | **Unstop** | 公开 `api/public/opportunity/search-result`（按结束时间排序，整页过期即停） | 0.72 | 印度校园线下赛事 |
 | **HackathonWeekly** | 公开 `/api/events` | 0.65 | 社区活动补充 |
@@ -245,6 +248,16 @@ data/
 **发帖系统** — 登录用户发布组队帖 / 作品自动绑定账号（`user_id`），卡片显示 `@handle` 并链接公开主页；本人可在站内编辑 / 关闭 / 删除自己的内容（匿名发布仍保留 `owner_token` 机制）。新增**评论**（组队帖与作品下，支持账号或匿名，被隐藏的内容禁止新评论）与**举报**（组队帖 / 作品 / 评论，5 类原因，同 IP 去重，每 IP 10 次/小时），举报进入后台队列处理后同步隐藏 / 删除内容。API：`/api/reports`、`/api/comments`、`/api/comments/[id]`、`PATCH /api/teams/[id]`、`PATCH|DELETE /api/projects/[id]`（支持账号所有者或管理员）。
 
 **测试**：`npm test` 现为 **75 个测试**（unit 43 + api-v1 9 + mcp 2 + organizer 1 + auth 10 + posts 4 + posts-extra 1 + events-admin 5）。
+
+## v0.5 半结构化社区源（v0.5.0）
+
+继续补齐 RoadMap「多源异构」里的半结构化来源（数据源 13 → **16 个**）：
+
+- **GitHub awesome-hackathon 类列表**（`awesomehackathon`，0.62）：`src/lib/ingest/sources/awesomehackathon.ts`。读取社区维护的 HackHQ `.github/scripts/listings.json`（结构化 JSON，80 条活跃）与 Hackathon Radar / HackTrack-EU / Awesome Egypt Tech Events 的 README Markdown 事件表（raw.githubusercontent.com，每列表一次请求）。带英文日期区间解析、非赛事（课程/招聘/训练营）与「永久开放」占位窗口过滤。本轮新增/合并 500+ 条（534 fetched）。
+- **高校官网通知公告**（`university`，0.86）：`src/lib/ingest/sources/university.ts`。读取哈工大「今日哈工大」、中科大、上海交大的通知列表，按标题筛选「大赛 / 竞赛 / 挑战赛」通知，抓取通知正文后用共享抽取器解析全国赛时间与报名截止（例：中国高校智能机器人创意大赛 2027-06-15 → 06-17，报名截止 2027-03-01，哈尔滨）。部分 .edu.cn 站点有反爬（403），对需要的站点使用浏览器 UA。
+- **掘金 / 微信公众号文章**（`articles`，0.55）：`src/lib/ingest/sources/articles.ts`。掘金走公开搜索接口（12 组关键词）+ 帖子详情页正文抓取；公众号仅对索引里已出现的 `mp.weixin.qq.com` 链接做文本抽取（og:title / og:description / `content_noencode` 解码正文）。**即刻没有公开检索接口，未接入**；公众号无全站搜索（搜狗微信反爬）。
+- **共享文章抽取器** `src/lib/ingest/articleExtract.ts`：从标题 / 摘要 / 正文中识别赛事标题（排除回顾 / 获奖名单 / 放假通知）、中文日期（`2027年3月1日`、`2027-03-01`、`3月1日` 无年份）、日期区间（`2027年1月22日-24日`、`6月15-17日`）、报名截止、线上/线下、城市（标题中的目的地城市优先，如「要来上海了」）、奖金与费用；要求至少一个活动日期或截止日期，且不早于发布日期。
+- **测试**：`npm test` 现为 **82 个测试**（新增 articleExtract / awesome-list 日期解析 / 通知链接筛选 / 公众号解析 等 7 个）。
 
 ## CI / CD
 

@@ -584,3 +584,101 @@ test("parseListingCards reads Starfield Labs card markup", () => {
   assert.equal(cards[0].online, true);
   assert.equal(cards[0].statusText, "Live");
 });
+
+// ---------------------------------------------------------------------------
+// Semi-structured community sources: article extraction, awesome lists, university notices, WeChat
+// ---------------------------------------------------------------------------
+
+import { extractEventFromArticle, isExtractableEvent, findDates } from "../src/lib/ingest/articleExtract";
+import { parseEnglishDateRange } from "../src/lib/ingest/sources/awesomehackathon";
+import { extractNoticeRefs } from "../src/lib/ingest/sources/university";
+import { parseWechatArticle } from "../src/lib/ingest/sources/articles";
+
+test("findDates: Chinese full dates, abbreviated dates and month-day ranges without year", () => {
+  const hits = findDates("报名截止：2027年3月1日；决赛 2027年5月10日至6月15日；初赛 1月22日-24日", 2026, 12);
+  const ymds = hits.map((h) => h.ymd);
+  assert.ok(ymds.includes("2027-03-01"));
+  assert.ok(ymds.includes("2027-05-10"));
+  assert.ok(ymds.includes("2027-06-15"));
+  assert.ok(ymds.includes("2027-01-22"));
+  // "-24日" is a day-only continuation, resolved by the range extractor rather than as a separate hit:
+  const ex = extractEventFromArticle({ title: "2027 杭州黑客松报名", summary: "活动时间：2027年1月22日-24日", url: "x", publishedAt: "2026-12-01" });
+  assert.equal(ex.startDate, "2027-01-22");
+  assert.equal(ex.endDate, "2027-01-24");
+});
+
+test("extractEventFromArticle: HIT/USTC-style competition notices", () => {
+  const hit = extractEventFromArticle({
+    title: "关于组织第十届中国高校智能机器人创意大赛的通知",
+    summary: "各学院：区域赛报名截止时间：2027年3月1日。全国赛时间：2027年6月15-17日。",
+    url: "https://today.hit.edu.cn/article/2026/12/21/134724", publishedAt: "2026-12-23T04:03:00Z",
+  });
+  assert.equal(hit.isEventTitle, true);
+  assert.equal(isExtractableEvent(hit), true);
+  assert.equal(hit.regDeadline, "2027-03-01");
+  assert.equal(hit.startDate, "2027-06-15");
+  assert.equal(hit.endDate, "2027-06-17");
+  assert.equal(hit.mode, "offline");
+
+  const ustc = extractEventFromArticle({
+    title: "关于举办中国科学技术大学2026-2027年3D打印创新设计大赛的通知",
+    summary: "报名截止日期：2026年12月31日。作品提交截止：2027年1月10日。决赛：2027年3月15日。",
+    url: "x", publishedAt: "2026-12-10",
+  });
+  assert.equal(ustc.regDeadline, "2026-12-31");
+  assert.ok(ustc.startDate !== null);
+});
+
+test("extractEventFromArticle: rejects recaps, admin notices and dateless posts; requires start date to be an event", () => {
+  const recap = extractEventFromArticle({ title: "我校学子在第十届全国大学生智能汽车竞赛中荣获佳绩", summary: "2026年12月20日，大赛圆满落幕。", url: "x", publishedAt: "2026-12-21" });
+  assert.equal(isExtractableEvent(recap), false);
+  assert.equal(recap.isRecap, true);
+  const notice = extractEventFromArticle({ title: "关于2027年寒假放假时间安排及有关工作要求的通知", summary: "2027年1月10日放假。", url: "x", publishedAt: "2026-12-21" });
+  assert.equal(isExtractableEvent(notice), false);
+  const dateless = extractEventFromArticle({ title: "百度飞桨黑客马拉松第三期--Laplace分布算子开发经验分享", summary: "经验分享。", url: "x", publishedAt: "2023-02-03" });
+  assert.equal(isExtractableEvent(dateless), false);
+  const deadlineOnly = extractEventFromArticle({ title: "2027 全国大学生 AI 应用创新大赛报名开启", summary: "报名截止时间为 2027年1月15日。", url: "x", publishedAt: "2026-12-01" });
+  assert.equal(isExtractableEvent(deadlineOnly), true);
+  assert.equal(deadlineOnly.startDate, null);
+  assert.equal(deadlineOnly.regDeadline, "2027-01-15");
+});
+
+test("extractEventFromArticle: WeChat title-city preference and single-date event day", () => {
+  const wx = extractEventFromArticle({
+    title: "我们在北京办的百人恋爱黑客松，要来上海了！！",
+    summary: "而2027年3.13白色情人节，这场大型恋爱实验将来到上海！预报名正式启动！",
+    url: "x", publishedAt: "2026-12-16T04:39:45.000Z",
+  });
+  assert.equal(wx.startDate, "2027-03-13");
+  assert.equal(wx.cityZh, "上海");
+  assert.equal(isExtractableEvent(wx), true);
+});
+
+test("parseEnglishDateRange handles HackHQ / Hackathon Radar / HackTrack-EU formats", () => {
+  assert.deepEqual(parseEnglishDateRange("Jan 10, 2027 – Feb 1, 2027", 2026), { start: "2027-01-10", end: "2027-02-01" });
+  assert.deepEqual(parseEnglishDateRange("11 Dec-13, 2026", 2026), { start: "2026-12-11", end: "2026-12-13" });
+  assert.deepEqual(parseEnglishDateRange("9 Jan 2027", 2026), { start: "2027-01-09", end: "2027-01-09" });
+  assert.deepEqual(parseEnglishDateRange("Jul 18, 2018 – Jan 1, 2030", 2026), { start: "2018-07-18", end: "2030-01-01" });
+  assert.equal(parseEnglishDateRange("TBD", 2026), null);
+});
+
+test("extractNoticeRefs picks competition notices and drops PDFs / navigation links", () => {
+  const html = `<a href="/article/2026/12/21/134724">关于组织第十届中国高校智能机器人创意大赛的通知</a>
+    <a href="/article/2026/12/21/134725">关于做好2027年寒假放假安排的通知</a>
+    <a href="/files/plan.pdf">关于举办第十届大赛的通知.pdf</a>
+    <a href="/article/2026/12/20/134700">第三届创新创业教育高质量发展论坛</a>`;
+  const refs = extractNoticeRefs(html, "https://today.hit.edu.cn/", /关于组织|关于举办|大赛|竞赛/);
+  assert.equal(refs.length, 1);
+  assert.equal(refs[0].url, "https://today.hit.edu.cn/article/2026/12/21/134724");
+  assert.match(refs[0].title, /智能机器人创意大赛/);
+});
+
+test("parseWechatArticle extracts og:title / description / published time and skips empty", () => {
+  const html = `<html><head><meta property="og:title" content="测试黑客松 2027 报名开启" /><meta property="og:description" content="2027年3月13日，上海。报名截止 2027年2月28日。" /></head><body><div id="js_content">正文</div><script>var ct = "1765888785";</script></body></html>`;
+  const art = parseWechatArticle(html, "https://mp.weixin.qq.com/s/abc");
+  assert.ok(art);
+  assert.equal(art!.title, "测试黑客松 2027 报名开启");
+  assert.match(art!.description, /2027年3月13日/);
+  assert.ok(art!.publishedAt && art!.publishedAt.startsWith("2025-12-16"));
+  assert.equal(parseWechatArticle("<html></html>", "x"), null);
+});

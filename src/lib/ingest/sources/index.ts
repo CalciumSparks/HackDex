@@ -13,6 +13,9 @@ import * as hackathonradar from "./hackathonradar";
 import * as ethglobal from "./ethglobal";
 import * as hackclub from "./hackclub";
 import * as starfield from "./starfield";
+import * as awesomehackathon from "./awesomehackathon";
+import * as university from "./university";
+import * as articles from "./articles";
 
 export interface SourceEntry extends SourceAdapter {
   source: SourceDef;
@@ -33,6 +36,9 @@ export const ADAPTERS: Record<string, SourceEntry> = {
   ethglobal: { source: ethglobal.SOURCE, fetch: ethglobal.fetchEthGlobal },
   hackclub: { source: hackclub.SOURCE, fetch: hackclub.fetchHackclub },
   starfield: { source: starfield.SOURCE, fetch: starfield.fetchStarfield },
+  awesomehackathon: { source: awesomehackathon.SOURCE, fetch: awesomehackathon.fetchAwesomeHackathon },
+  university: { source: university.SOURCE, fetch: university.fetchUniversity },
+  articles: { source: articles.SOURCE, fetch: articles.fetchArticles },
 };
 
 export const ADAPTER_IDS = Object.keys(ADAPTERS);

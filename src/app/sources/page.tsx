@@ -71,6 +71,18 @@ const SOURCE_NOTES: Record<string, { what: string; why: string }> = {
     what: "Hackathon Radar（hackathonradar.com）。读取其公开的 upcoming 数据库分页页面（首页内嵌结构化列表，最多 8 页），聚合 40+ 平台的赛事。",
     why: "覆盖面最广的跨平台聚合源，可补充 Devpost / Devfolio / MLH / DoraHacks / Unstop 之外的赛事（如 Luma 活动）；因其本身是二次聚合，权重设为 0.72，原始来源在合并时胜出。",
   },
+  awesomehackathon: {
+    what: "GitHub awesome-hackathon 类社区列表：读取 HackHQ 的 listings.json 与 Hackathon Radar / HackTrack-EU / Awesome Egypt Tech Events 等 README 中的 Markdown 事件表（raw.githubusercontent.com，每个列表一次请求）。",
+    why: "覆盖大量社区维护的线下与线上赛事（含 Luma / 主办方官网 / 高校活动）；因列表本身是聚合性质，权重设为 0.62，原始来源合并时胜出。",
+  },
+  university: {
+    what: "高校官网通知公告页：读取哈工大「今日哈工大」、中科大、上海交大的通知列表，按标题筛选竞赛 / 大赛通知并抓取通知正文，用共享抽取器解析活动时间与报名截止。",
+    why: "校园赛事（智能机器人创意大赛、3D 打印创新设计大赛等）通常只在高校官网发布，是英文平台覆盖不到的增量来源。",
+  },
+  articles: {
+    what: "掘金文章（公开搜索接口 + 帖子详情页正文）与微信公众号文章（仅对已在索引中出现过的 mp.weixin.qq.com 文章链接做正文解析：og:title / og:description / content_noencode 正文）。",
+    why: "中文社区与公众号是黑客松报名信息的重要首发渠道；公众号没有公开全站搜索（搜狗微信反爬），因此只做已知链接的文本抽取。即刻无公开检索接口，暂不接入。",
+  },
   ethglobal: {
     what: "ETHGlobal 公开活动目录页（/events）。页面内嵌 React flight 载荷，含全部活动的结构化数组；仅保留 hackathon 类型、未结束或刚结束的活动。",
     why: "以太坊生态最权威的黑客松（ETHGlobal Tokyo / Lisbon / New York 等），自带城市对象与报名截止时间。",
