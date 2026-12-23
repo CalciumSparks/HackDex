@@ -4,6 +4,7 @@ import { getDb } from "@/lib/db";
 import { listOrganizerTokens, TOKEN_TTL_DAYS } from "@/lib/organizer";
 import { formatBeijing } from "@/lib/format";
 import { TokenTable } from "./TokenTable";
+import { AdminFrame } from "@/app/admin/AdminFrame";
 
 export const dynamic = "force-dynamic";
 
@@ -17,6 +18,8 @@ export default function AdminOrganizerPage() {
   const tokens = listOrganizerTokens(db, 200);
   const active = tokens.filter((t) => t.active).length;
   return (
+    <AdminFrame>
+
     <div className="mx-auto w-full max-w-[1100px] px-4 sm:px-6">
       <header className="border-b border-line pb-5 pt-8">
         <div className="flex flex-wrap items-center gap-2">
@@ -65,5 +68,6 @@ export default function AdminOrganizerPage() {
       )}
       <p className="mt-8 text-center text-[12px] text-faint">编辑链接的权限范围仅限单条赛事的白名单字段；所有修改都会记录在赛事的「最近变动」中。</p>
     </div>
+    </AdminFrame>
   );
 }

@@ -1,6 +1,15 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
-import { CommunityError, deleteProject, getProject, updateProject, type ProjectPatch } from "@/lib/community";
+import { isAdmin, userFromRequest } from "@/lib/auth";
+import {
+  CommunityError,
+  canManageProject,
+  deleteProjectAsOwner,
+  getProject,
+  updateProjectAsOwner,
+  type ProjectOwnerAuth,
+  type ProjectPatch,
+} from "@/lib/community";
 
 export const dynamic = "force-dynamic";
 
@@ -8,6 +17,8 @@ function parseId(raw: string): number | null {
   const n = Number(raw);
   return Number.isInteger(n) && n > 0 ? n : null;
 }
+
+const PROJECT_EDIT_FIELDS = ["title", "team_name", "members", "summary", "repo_url", "demo_url", "cover_image", "tags"] as const;
 
 /** GET /api/projects/[id] → { ok: true, item } (never includes owner_token / contact). */
 export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> }) {
@@ -20,11 +31,21 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
   return NextResponse.json({ ok: true, item });
 }
 
+function authFor(req: Request, db: ReturnType<typeof getDb>, ownerToken: unknown): ProjectOwnerAuth {
+  const user = userFromRequest(db, req);
+  return {
+    userId: user?.id ?? null,
+    isAdmin: isAdmin(user),
+    ownerToken: typeof ownerToken === "string" ? ownerToken : null,
+  };
+}
+
 /**
  * PATCH /api/projects/[id] — edit a project.
- * Body: { owner_token, title?, team_name?, members?, summary?, repo_url?, demo_url?, cover_image?, tags? }
+ * Body: { owner_token?, title?, team_name?, members?, summary?, repo_url?, demo_url?, cover_image?, tags? }
+ * Allowed when: signed-in owner (`user_id`), admin, or valid legacy `owner_token`.
  * Only provided fields are updated. → { ok: true, item }
- * Errors: 400 validation / no fields, 403 wrong owner_token, 404 missing.
+ * Errors: 400 validation / no fields, 403 not owner, 404 missing.
  */
 export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id: raw } = await ctx.params;
@@ -42,12 +63,13 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   }
 
   const patch: ProjectPatch = {};
-  for (const k of ["title", "team_name", "members", "summary", "repo_url", "demo_url", "cover_image", "tags"] as const) {
+  for (const k of PROJECT_EDIT_FIELDS) {
     if (Object.prototype.hasOwnProperty.call(body, k) && body[k] !== undefined) patch[k] = body[k];
   }
 
   try {
-    const item = updateProject(getDb(), id, body.owner_token, patch);
+    const db = getDb();
+    const item = updateProjectAsOwner(db, id, authFor(req, db, body.owner_token), patch);
     return NextResponse.json({ ok: true, item });
   } catch (e) {
     if (e instanceof CommunityError) return NextResponse.json({ ok: false, error: e.message }, { status: e.status });
@@ -58,9 +80,10 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
 
 /**
  * DELETE /api/projects/[id] — delete a project.
- * Requires the owner_token: JSON body { owner_token } or query `?token=`.
+ * Allowed when: signed-in owner (`user_id`), admin, or valid legacy `owner_token`
+ * (JSON body { owner_token } or query `?token=`).
  * → { ok: true }
- * Errors: 403 wrong owner_token, 404 missing.
+ * Errors: 403 not owner, 404 missing.
  */
 export async function DELETE(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id: raw } = await ctx.params;
@@ -81,7 +104,8 @@ export async function DELETE(req: Request, ctx: { params: Promise<{ id: string }
   }
 
   try {
-    deleteProject(getDb(), id, token);
+    const db = getDb();
+    deleteProjectAsOwner(db, id, authFor(req, db, token));
     return NextResponse.json({ ok: true });
   } catch (e) {
     if (e instanceof CommunityError) return NextResponse.json({ ok: false, error: e.message }, { status: e.status });

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ProjectView } from "@/lib/community";
 import { Cover } from "@/components/Cover";
+import { ReportButton } from "@/components/ReportButton";
 import { hostOf } from "@/lib/format";
 
 /** Presentational project card (safe in both server and client components). */
@@ -40,6 +41,19 @@ export function ProjectCard({ project: p, compact = false }: { project: ProjectV
           {p.team_name && p.members ? <span className="mx-1.5 text-faint" aria-hidden>·</span> : null}
           {p.members ? <span className="line-clamp-1">{p.members}</span> : null}
         </p>
+        {p.user_id && p.author_handle ? (
+          <Link
+            href={`/u/${p.author_handle}`}
+            className="mt-1.5 inline-flex max-w-full items-center gap-1.5 text-[12px] font-semibold text-ink/85 hover:text-accent hover:underline"
+            title={p.author_display_name ? `${p.author_display_name} · @${p.author_handle}` : `@${p.author_handle}`}
+          >
+            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-ink-soft font-mono text-[10px] font-bold text-ink" aria-hidden>
+              {(p.author_display_name || p.author_handle).slice(0, 1).toUpperCase()}
+            </span>
+            <span className="truncate">{p.author_display_name || p.author_handle}</span>
+            <span className="shrink-0 font-mono text-[10.5px] font-normal text-faint">@{p.author_handle}</span>
+          </Link>
+        ) : null}
         {p.summary ? <p className="mt-2 line-clamp-3 text-[13px] leading-relaxed text-muted">{p.summary}</p> : null}
         {p.tags.length > 0 ? (
           <div className="mt-3 flex flex-wrap gap-1">
@@ -57,16 +71,24 @@ export function ProjectCard({ project: p, compact = false }: { project: ProjectV
             ) : null}
           </div>
         ) : null}
-        <div className="mt-auto flex items-center justify-between gap-2 pt-3">
-          <Link href={`/projects/${p.id}`} className="text-[12.5px] font-semibold text-accent hover:underline">
-            查看作品 →
-          </Link>
-          {hasLinks ? (
-            <span className="flex items-center gap-2 font-mono text-[11px] text-faint">
-              {p.demo_url ? <span title="有 Demo">Demo</span> : null}
-              {p.repo_url ? <span title={`代码仓库：${hostOf(p.repo_url)}`}>{hostOf(p.repo_url) || "Repo"}</span> : null}
-            </span>
-          ) : null}
+        <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-3">
+          <div className="flex items-center gap-2">
+            <Link href={`/projects/${p.id}`} className="text-[12.5px] font-semibold text-accent hover:underline">
+              查看作品 →
+            </Link>
+            {p.status === "hidden" ? (
+              <span className="rounded-md border border-accent/30 bg-accent-soft px-1.5 py-0.5 text-[11px] font-semibold text-accent">已隐藏</span>
+            ) : null}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {hasLinks ? (
+              <span className="flex items-center gap-2 font-mono text-[11px] text-faint">
+                {p.demo_url ? <span title="有 Demo">Demo</span> : null}
+                {p.repo_url ? <span title={`代码仓库：${hostOf(p.repo_url)}`}>{hostOf(p.repo_url) || "Repo"}</span> : null}
+              </span>
+            ) : null}
+            <ReportButton targetType="project" targetId={p.id} />
+          </div>
         </div>
       </div>
     </article>

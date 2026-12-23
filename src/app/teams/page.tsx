@@ -3,6 +3,8 @@ import Link from "next/link";
 import { getDb } from "@/lib/db";
 import { eventsWithOpenTeamPosts, listLiveEventsForPicker, listTeamPosts } from "@/lib/community";
 import { formatDateRangeZh } from "@/lib/format";
+import { sessionUserFromCookies } from "@/lib/session";
+import { isAdmin } from "@/lib/auth";
 import { TeamBoard, EventPicker } from "./TeamBoard";
 
 export const dynamic = "force-dynamic";
@@ -14,11 +16,18 @@ export const metadata: Metadata = {
   alternates: { canonical: "/teams" },
 };
 
-export default function TeamsHubPage() {
+export default async function TeamsHubPage() {
   const db = getDb();
+  const user = await sessionUserFromCookies();
+  const currentUser = user ? { id: user.id, display_name: user.display_name, handle: user.handle, isAdmin: isAdmin(user) } : null;
+  // Signed-in users also see their own closed posts so they can reopen / delete them.
+  const allPosts = listTeamPosts(db, { limit: 60, includeClosed: currentUser !== null });
+  // Signed-in users also see their own closed/hidden posts so they can reopen or delete them.
+  const posts = currentUser
+    ? allPosts.filter((p) => p.status === "open" || p.user_id === currentUser.id || currentUser.isAdmin)
+    : allPosts;
   const events = listLiveEventsForPicker(db, 80);
   const grouped = eventsWithOpenTeamPosts(db, 40);
-  const posts = listTeamPosts(db, { limit: 60 });
   const counts = grouped.map((g) => ({ id: g.id, count: g.post_count }));
   const maxCount = Math.max(1, ...grouped.map((g) => g.post_count));
 
@@ -42,6 +51,15 @@ export default function TeamsHubPage() {
         <div className="mt-4 flex flex-wrap gap-2">
           <Link href="/projects" className="rounded-xl border border-line bg-surface px-3.5 py-1.5 text-[13px] font-semibold hover:border-ink">作品展示</Link>
           <Link href="/?status=open&sort=deadline" className="rounded-xl border border-line bg-surface px-3.5 py-1.5 text-[13px] font-semibold hover:border-ink">找可报名的赛事</Link>
+          {currentUser ? (
+            <Link href="/account" className="rounded-xl border border-line bg-surface px-3.5 py-1.5 text-[13px] font-semibold hover:border-ink">
+              我的组队帖 · @{currentUser.handle}
+            </Link>
+          ) : (
+            <Link href="/login?next=%2Fteams" className="rounded-xl border border-line bg-surface px-3.5 py-1.5 text-[13px] font-semibold hover:border-ink">
+              登录以管理我的组队帖
+            </Link>
+          )}
         </div>
       </header>
 
@@ -79,7 +97,7 @@ export default function TeamsHubPage() {
 
       {/* Board: recent posts across events + post form */}
       <section className="mt-8 pb-12">
-        <TeamBoard events={events} initialPosts={posts} showEventLink heading="最新组队帖（全部赛事）" />
+        <TeamBoard events={events} initialPosts={posts} showEventLink heading="最新组队帖（全部赛事）" currentUser={currentUser} />
       </section>
     </div>
   );

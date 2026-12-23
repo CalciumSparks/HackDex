@@ -4,6 +4,8 @@ import { notFound, permanentRedirect } from "next/navigation";
 import { getDb } from "@/lib/db";
 import { getEventBySlug, resolveMergedSlug } from "@/lib/search";
 import { listTeamPosts } from "@/lib/community";
+import { sessionUserFromCookies } from "@/lib/session";
+import { isAdmin } from "@/lib/auth";
 import { formatDateRangeZh, formatDateZh, modeLabel } from "@/lib/format";
 import { StatusChip } from "@/components/EventCard";
 import { TeamBoard } from "../../../teams/TeamBoard";
@@ -39,7 +41,12 @@ export default async function EventTeamPage({ params }: Props) {
   }
   if (ev.merged_into || !ev.is_active) notFound();
 
-  const posts = listTeamPosts(db, { eventId: ev.id, limit: 100 });
+  const user = await sessionUserFromCookies();
+  const currentUser = user ? { id: user.id, display_name: user.display_name, handle: user.handle, isAdmin: isAdmin(user) } : null;
+  const allPosts = listTeamPosts(db, { eventId: ev.id, limit: 100, includeClosed: currentUser !== null });
+  const posts = currentUser
+    ? allPosts.filter((p) => p.status === "open" || p.user_id === currentUser.id || currentUser.isAdmin)
+    : allPosts;
   const dateText = formatDateRangeZh(ev.start_date, ev.end_date);
   const endRef = ev.end_date ?? ev.start_date;
   const ended = !!endRef && endRef.slice(0, 10) < new Date().toISOString().slice(0, 10);
@@ -105,7 +112,7 @@ export default async function EventTeamPage({ params }: Props) {
             </p>
           </div>
         ) : (
-          <TeamBoard eventId={ev.id} eventSlug={ev.slug} initialPosts={posts} showEventLink={false} heading={`${ev.title} · 正在找队友`} />
+          <TeamBoard eventId={ev.id} eventSlug={ev.slug} initialPosts={posts} showEventLink={false} heading={`${ev.title} · 正在找队友`} currentUser={currentUser} />
         )}
       </section>
     </div>

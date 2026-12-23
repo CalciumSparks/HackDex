@@ -10,6 +10,9 @@ import * as hackathonweekly from "./hackathonweekly";
 import * as hackathoncom from "./hackathoncom";
 import * as waytoagi from "./waytoagi";
 import * as hackathonradar from "./hackathonradar";
+import * as ethglobal from "./ethglobal";
+import * as hackclub from "./hackclub";
+import * as starfield from "./starfield";
 
 export interface SourceEntry extends SourceAdapter {
   source: SourceDef;
@@ -27,6 +30,9 @@ export const ADAPTERS: Record<string, SourceEntry> = {
   hackathoncom: { source: hackathoncom.SOURCE, fetch: hackathoncom.fetchHackathonCom },
   waytoagi: { source: waytoagi.SOURCE, fetch: waytoagi.fetchWaytoagi },
   hackathonradar: { source: hackathonradar.SOURCE, fetch: hackathonradar.fetchHackathonRadar },
+  ethglobal: { source: ethglobal.SOURCE, fetch: ethglobal.fetchEthGlobal },
+  hackclub: { source: hackclub.SOURCE, fetch: hackclub.fetchHackclub },
+  starfield: { source: starfield.SOURCE, fetch: starfield.fetchStarfield },
 };
 
 export const ADAPTER_IDS = Object.keys(ADAPTERS);

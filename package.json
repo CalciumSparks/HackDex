@@ -1,6 +1,6 @@
 {
   "name": "hackdex",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "private": true,
   "description": "HackDex — 黑客松活动聚合搜索平台 (multi-source hackathon aggregator + search engine)",
   "scripts": {

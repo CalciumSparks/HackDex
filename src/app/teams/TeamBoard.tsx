@@ -3,6 +3,15 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import type { TeamPostView, PickerEvent } from "@/lib/community";
+import { Comments } from "@/components/Comments";
+import { ReportButton } from "@/components/ReportButton";
+
+export interface TeamBoardUser {
+  id: number;
+  display_name: string;
+  handle: string;
+  isAdmin?: boolean;
+}
 
 const input =
   "h-[40px] w-full rounded-xl border border-line bg-paper/60 px-3 text-[14px] outline-none transition-colors placeholder:text-faint focus:border-ink focus:bg-surface";
@@ -62,6 +71,7 @@ export function TeamBoard({
   initialPosts,
   showEventLink = true,
   heading,
+  currentUser = null,
 }: {
   eventId?: number;
   eventSlug?: string;
@@ -70,16 +80,86 @@ export function TeamBoard({
   /** Show the linked event title on each card (false on the event's own board). */
   showEventLink?: boolean;
   heading?: string;
+  /** Signed-in account (null / omitted → anonymous posting as before). */
+  currentUser?: TeamBoardUser | null;
 }) {
   const [posts, setPosts] = useState<TeamPostView[]>(initialPosts);
-  const [form, setForm] = useState<FormState>(EMPTY);
+  const [form, setForm] = useState<FormState>(() =>
+    currentUser ? { ...EMPTY, author_name: currentUser.display_name } : EMPTY,
+  );
   const [selectedEvent, setSelectedEvent] = useState<string>(eventId ? String(eventId) : "");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ ok: boolean; message: string } | null>(null);
   const [mounted, setMounted] = useState(false);
   const [open, setOpen] = useState(false);
+  const [cardBusy, setCardBusy] = useState<number | null>(null);
+  const [cardNotice, setCardNotice] = useState<{ id: number; ok: boolean; message: string } | null>(null);
+  const [openComments, setOpenComments] = useState<Set<number>>(() => new Set());
 
   useEffect(() => setMounted(true), []);
+  useEffect(() => {
+    // Keep the prefilled author name in sync when the session resolves after mount.
+    if (currentUser) setForm((f) => (f.author_name ? f : { ...f, author_name: currentUser.display_name }));
+  }, [currentUser]);
+
+  function toggleComments(id: number) {
+    setOpenComments((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function canManage(p: TeamPostView): boolean {
+    if (!currentUser) return false;
+    if (currentUser.isAdmin) return true;
+    return p.user_id !== null && p.user_id === currentUser.id;
+  }
+
+  async function updatePostStatus(p: TeamPostView, status: "open" | "closed") {
+    if (cardBusy !== null) return;
+    setCardBusy(p.id);
+    setCardNotice(null);
+    try {
+      const res = await fetch(`/api/teams/${p.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status }),
+      });
+      const data = (await res.json()) as { ok?: boolean; item?: TeamPostView; error?: string };
+      if (res.ok && data.ok && data.item) {
+        setPosts((list) => list.map((x) => (x.id === p.id ? data.item! : x)));
+        setCardNotice({ id: p.id, ok: true, message: status === "closed" ? "已关闭组队帖，不再展示给其他人。" : "已重新开放组队帖。" });
+      } else {
+        setCardNotice({ id: p.id, ok: false, message: data.error ?? "操作失败，请稍后重试" });
+      }
+    } catch {
+      setCardNotice({ id: p.id, ok: false, message: "网络异常，请稍后重试" });
+    } finally {
+      setCardBusy(null);
+    }
+  }
+
+  async function deletePost(p: TeamPostView) {
+    if (cardBusy !== null) return;
+    if (!window.confirm("确定删除这条组队帖吗？此操作不可恢复。")) return;
+    setCardBusy(p.id);
+    setCardNotice(null);
+    try {
+      const res = await fetch(`/api/teams/${p.id}`, { method: "DELETE" });
+      const data = (await res.json()) as { ok?: boolean; error?: string };
+      if (res.ok && data.ok) {
+        setPosts((list) => list.filter((x) => x.id !== p.id));
+      } else {
+        setCardNotice({ id: p.id, ok: false, message: data.error ?? "删除失败，请稍后重试" });
+      }
+    } catch {
+      setCardNotice({ id: p.id, ok: false, message: "网络异常，请稍后重试" });
+    } finally {
+      setCardBusy(null);
+    }
+  }
 
   const eventById = useMemo(() => {
     const m = new Map<number, PickerEvent>();
@@ -97,7 +177,7 @@ export function TeamBoard({
     e.preventDefault();
     if (busy) return;
 
-    const authorName = form.author_name.trim();
+    const authorName = currentUser ? currentUser.display_name : form.author_name.trim();
     const targetEventId = eventId ?? Number(selectedEvent);
     const lookingFor = form.looking_for.trim();
     const message = form.message.trim();
@@ -106,7 +186,7 @@ export function TeamBoard({
       setNotice({ ok: false, message: "请先选择要参加 / 正在参加的赛事" });
       return;
     }
-    if (authorName.length < 2) {
+    if (!currentUser && authorName.length < 2) {
       setNotice({ ok: false, message: "请填写昵称（至少 2 个字）" });
       return;
     }
@@ -141,7 +221,7 @@ export function TeamBoard({
         if (data.item) {
           setPosts((list) => [data.item!, ...list]);
         }
-        setForm((f) => ({ ...EMPTY, author_name: f.author_name }));
+        setForm((f) => ({ ...EMPTY, author_name: currentUser ? currentUser.display_name : f.author_name }));
         setNotice({ ok: true, message: "组队帖已发布，其他参赛者现在可以看到它了。" });
         setOpen(false);
       } else {
@@ -160,7 +240,7 @@ export function TeamBoard({
       <section className="min-w-0 order-2 lg:order-1" aria-label="组队帖列表">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="text-[18px] font-bold tracking-[-0.02em]">{heading ?? "正在找队友"}</h2>
-          <span className="font-mono text-[11.5px] text-faint">{posts.length} 条开放中</span>
+          <span className="font-mono text-[11.5px] text-faint">{posts.filter((p) => p.status === "open").length} 条开放中</span>
         </div>
 
         {posts.length === 0 ? (
@@ -185,20 +265,41 @@ export function TeamBoard({
           </div>
         ) : (
           <ul className="mt-4 space-y-3">
-            {posts.map((p) => (
-              <li key={p.id} className="rounded-card border border-line bg-surface p-4">
+            {posts.map((p) => {
+              const manage = canManage(p);
+              const hidden = p.status === "hidden";
+              return (
+              <li key={p.id} className={`rounded-card border border-line p-4 ${hidden ? "bg-paper" : "bg-surface"}`}>
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-ink-soft font-mono text-[12px] font-bold text-ink" aria-hidden>
-                    {p.author_name.slice(0, 1).toUpperCase()}
+                    {(p.author_display_name || p.author_name).slice(0, 1).toUpperCase()}
                   </span>
-                  <span className="min-w-0 truncate text-[14px] font-bold text-ink">{p.author_name}</span>
+                  {p.user_id && p.author_handle ? (
+                    <Link
+                      href={`/u/${p.author_handle}`}
+                      className="flex min-w-0 items-center gap-1.5 text-[14px] font-bold text-ink hover:text-accent hover:underline"
+                      title={p.author_display_name ? `${p.author_display_name} · @${p.author_handle}` : `@${p.author_handle}`}
+                    >
+                      <span className="min-w-0 truncate">{p.author_display_name || p.author_name}</span>
+                      <span className="shrink-0 font-mono text-[11px] font-normal text-faint">@{p.author_handle}</span>
+                    </Link>
+                  ) : (
+                    <span className="min-w-0 truncate text-[14px] font-bold text-ink">{p.author_name}</span>
+                  )}
                   <span
                     className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-                      p.status === "open" ? "bg-green-soft text-green" : "bg-ink-soft text-muted"
+                      p.status === "open"
+                        ? "bg-green-soft text-green"
+                        : p.status === "hidden"
+                          ? "border border-accent/30 bg-accent-soft text-accent"
+                          : "bg-ink-soft text-muted"
                     }`}
                   >
-                    <span className={`h-1.5 w-1.5 rounded-full ${p.status === "open" ? "bg-green" : "bg-faint"}`} aria-hidden />
-                    {p.status === "open" ? "找队友中" : "已关闭"}
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full ${p.status === "open" ? "bg-green" : p.status === "hidden" ? "bg-accent" : "bg-faint"}`}
+                      aria-hidden
+                    />
+                    {p.status === "open" ? "找队友中" : p.status === "hidden" ? "已隐藏" : "已关闭"}
                   </span>
                   <time
                     dateTime={p.created_at}
@@ -209,6 +310,10 @@ export function TeamBoard({
                     {mounted ? relativeTime(p.created_at) : absoluteTime(p.created_at)}
                   </time>
                 </div>
+
+                {hidden ? (
+                  <p className="mt-2 text-[12.5px] text-muted">这条组队帖已被管理员隐藏，仅你和管理员可见。</p>
+                ) : null}
 
                 {showEventLink && p.event_slug ? (
                   <Link
@@ -255,8 +360,69 @@ export function TeamBoard({
                 ) : (
                   <p className="mt-3 text-[12px] text-faint">发布者未留下联系方式，请在赛事社群或线下寻找 TA。</p>
                 )}
+
+                {cardNotice && cardNotice.id === p.id ? (
+                  <p
+                    role={cardNotice.ok ? "status" : "alert"}
+                    className={`mt-3 rounded-xl px-3 py-1.5 text-[12.5px] font-medium ${
+                      cardNotice.ok ? "bg-green-soft text-green" : "border border-accent/30 bg-accent-soft text-accent"
+                    }`}
+                  >
+                    {cardNotice.message}
+                  </p>
+                ) : null}
+
+                {/* Card actions: manage (owner / admin) + report + comments toggle */}
+                <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-line pt-3">
+                  {manage ? (
+                    <>
+                      {p.status !== "hidden" ? (
+                        <button
+                          type="button"
+                          onClick={() => void updatePostStatus(p, p.status === "open" ? "closed" : "open")}
+                          disabled={cardBusy === p.id}
+                          className="font-mono text-[11px] font-semibold text-muted hover:text-ink hover:underline disabled:opacity-60"
+                        >
+                          {p.status === "open" ? "关闭组队帖" : "重新开放"}
+                        </button>
+                      ) : null}
+                      <button
+                        type="button"
+                        onClick={() => void deletePost(p)}
+                        disabled={cardBusy === p.id}
+                        className="font-mono text-[11px] text-faint hover:text-accent hover:underline disabled:opacity-60"
+                      >
+                        删除
+                      </button>
+                      <Link href="/account" className="font-mono text-[11px] text-faint hover:text-ink hover:underline">
+                        我的组队帖
+                      </Link>
+                    </>
+                  ) : (
+                    <ReportButton targetType="team_post" targetId={p.id} />
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => toggleComments(p.id)}
+                    aria-expanded={openComments.has(p.id)}
+                    className="ml-auto font-mono text-[11px] font-semibold text-muted hover:text-accent hover:underline"
+                  >
+                    {openComments.has(p.id) ? "收起评论" : "评论"}
+                  </button>
+                </div>
+
+                {openComments.has(p.id) ? (
+                  <Comments
+                    targetType="team_post"
+                    targetId={p.id}
+                    signedInName={currentUser ? currentUser.display_name : null}
+                    currentUserId={currentUser ? currentUser.id : null}
+                    isAdmin={Boolean(currentUser?.isAdmin)}
+                  />
+                ) : null}
               </li>
-            ))}
+              );
+            })}
           </ul>
         )}
       </section>
@@ -268,7 +434,9 @@ export function TeamBoard({
             <div className="flex items-start justify-between gap-2">
               <div>
                 <h2 className="text-[16px] font-bold tracking-[-0.02em]">发布组队帖</h2>
-                <p className="mt-1 text-[12.5px] leading-relaxed text-muted">免费、免注册。帖子会在赛事结束后自动过期。</p>
+                <p className="mt-1 text-[12.5px] leading-relaxed text-muted">
+                  {currentUser ? `以 @${currentUser.handle} 身份发布，可在「我的组队帖」中管理。` : "免费、可匿名发布。帖子会在赛事结束后自动过期。"}
+                </p>
               </div>
               {canPost ? (
                 <button
@@ -320,19 +488,41 @@ export function TeamBoard({
                     </Field>
                   ) : null}
 
-                  <Field label="昵称" required hint="2–40 字，公开展示">
-                    <input
-                      name="author_name"
-                      value={form.author_name}
-                      onChange={(e) => field("author_name", e.target.value)}
-                      required
-                      minLength={2}
-                      maxLength={MAX.author_name}
-                      className={input}
-                      placeholder="例如：小林 / Lin"
-                      autoComplete="nickname"
-                    />
-                  </Field>
+                  {currentUser ? (
+                    <div className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-paper px-3 py-2 text-[13px]">
+                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-ink-soft font-mono text-[11px] font-bold text-ink" aria-hidden>
+                        {currentUser.display_name.slice(0, 1).toUpperCase()}
+                      </span>
+                      <span className="min-w-0 truncate font-semibold text-ink">{currentUser.display_name}</span>
+                      <Link href={`/u/${currentUser.handle}`} className="shrink-0 font-mono text-[11.5px] text-accent hover:underline">
+                        @{currentUser.handle}
+                      </Link>
+                      <span className="ml-auto shrink-0 font-mono text-[10.5px] uppercase tracking-[0.14em] text-faint">已登录</span>
+                    </div>
+                  ) : (
+                    <>
+                      <Field label="昵称" required hint="2–40 字，公开展示">
+                        <input
+                          name="author_name"
+                          value={form.author_name}
+                          onChange={(e) => field("author_name", e.target.value)}
+                          required
+                          minLength={2}
+                          maxLength={MAX.author_name}
+                          className={input}
+                          placeholder="例如：小林 / Lin"
+                          autoComplete="nickname"
+                        />
+                      </Field>
+                      <p className="text-[11.5px] leading-relaxed text-faint">
+                        已有账号？{" "}
+                        <Link href="/login" className="font-semibold text-accent hover:underline">
+                          登录
+                        </Link>{" "}
+                        后发布可关联到你的主页，并在「我的组队帖」里随时关闭或删除。
+                      </p>
+                    </>
+                  )}
 
                   <Field label="联系方式" hint="可选 · 公开可见，最多 120 字">
                     <input

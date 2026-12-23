@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
+import { userFromRequest } from "@/lib/auth";
+import { bannedUserForRequest } from "@/lib/posts";
 import { CommunityError, createProject, listProjects, type ProjectInput } from "@/lib/community";
 
 export const dynamic = "force-dynamic";
@@ -38,7 +40,9 @@ export async function GET(req: Request) {
  * POST /api/projects — submit a project ("提交作品").
  * Body: { title, team_name?, members?, summary?, repo_url?, demo_url?, cover_image?, tags?, event_id?, contact? }
  * tags: string[] or comma/space separated string (max 10, each ≤ 24 chars).
- * → 201 { ok: true, id, owner_token, message } — store owner_token; it is required for PATCH / DELETE.
+ * Signed-in callers: the project is linked to their account (`user_id`) and can later be
+ * edited/deleted without the token; owner_token is still returned for legacy flows.
+ * → 201 { ok: true, id, owner_token, item, message } — store owner_token; it is required for PATCH / DELETE.
  */
 export async function POST(req: Request) {
   let body: ProjectInput;
@@ -53,14 +57,21 @@ export async function POST(req: Request) {
 
   try {
     const db = getDb();
-    const { id, owner_token, item } = createProject(db, body);
+    if (bannedUserForRequest(db, req)) {
+      return NextResponse.json({ ok: false, error: "该账号已被暂停使用，暂时不能提交作品" }, { status: 403 });
+    }
+    const user = userFromRequest(db, req);
+    const input: ProjectInput = { ...body, user_id: user?.id ?? null };
+    const { id, owner_token, item } = createProject(db, input);
     return NextResponse.json(
       {
         ok: true,
         id,
         owner_token,
         item,
-        message: "作品已发布。请保存下面的 owner_token，之后编辑或删除作品需要用到它。",
+        message: user
+          ? "作品已发布，已关联到你的账号，可在「我的作品」中管理。owner_token 也已保存，方便你在未登录时使用。"
+          : "作品已发布。请保存下面的 owner_token，之后编辑或删除作品需要用到它。",
       },
       { status: 201 },
     );

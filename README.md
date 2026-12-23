@@ -32,7 +32,7 @@ npm run build && npm start
 | `npm run digest` | 生成并保存月度数据报告（`digest_runs` + `data/export/report-YYYY-MM.md` + `reports.json`） |
 | `npm run mcp` | 启动 MCP stdio server（`--db <path>` 可指定数据库） |
 | `npm run export` | 导出静态 `data/export/events.json`、`closing.json`、`feed.xml`、`categories.json` |
-| `npm test` | 50 个测试：单元 + 端到端（解析、去重、地理、状态机、FTS、API v1 限流、MCP 握手、主办方自助编辑） |
+| `npm test` | 75 个测试：单元 + 端到端（解析、去重、地理、状态机、FTS、API v1 限流、MCP 握手、主办方自助编辑、账号认证、发帖 / 评论 / 举报、后台事件与投稿审核） |
 | `npm run typecheck` | TypeScript 全量类型检查 |
 
 > 定时采集：用系统 cron / Windows 任务计划程序每 6 小时执行一次 `npm run ingest && npm run verify && npm run export` 即可。所有写入都是幂等的，重复运行只会更新发生变化的记录。
@@ -112,7 +112,7 @@ data/
 
 ---
 
-## 数据源（10 个）
+## 数据源（13 个）
 
 | 来源 | 方式 | 可信度 | 角色 |
 | --- | --- | --- | --- |
@@ -123,6 +123,9 @@ data/
 | **HackerTrip** | 首页 RSC flight 载荷中的 `initialHackathons`（约 65 场） | 0.80 | 中文优先、国内线下 + 自带高德坐标 |
 | **WaytoAGI 活动日历** | 公开 `/api/events` 列表 + 活动详情页内嵌 JSON-LD（仅赛事类活动） | 0.78 | 中文 AI 社区日历，补充国内 AI 赛事 |
 | **Hackathon Radar** | 公开 upcoming 数据库页内嵌列表（最多 8 页） | 0.72 | 跨平台聚合补充（含 Luma 等来源），原始来源合并胜出 |
+| **ETHGlobal** | `/events` 页 RSC flight 载荷（仅 hackathon） | 0.90 | 以太坊生态旗舰黑客松 |
+| **Hack Club Hackathons** | 公开 JSON API（upcoming） | 0.78 | 高中生 / 青年线下赛，带经纬度 |
+| **Starfield Labs** | 列表页活动卡片（data-slot HTML 解析） | 0.74 | AI 专项黑客松（原 lablab.ai） |
 | **黑客松.com 开放数据** | 每日更新的 `api/search.json`（1800+ 条，保留活跃窗口） | 0.80 | 中文结构化数据（天池/魔搭/赛氪/WaytoAGI 等） |
 | **Unstop** | 公开 `api/public/opportunity/search-result`（按结束时间排序，整页过期即停） | 0.72 | 印度校园线下赛事 |
 | **HackathonWeekly** | 公开 `/api/events` | 0.65 | 社区活动补充 |
@@ -227,6 +230,21 @@ data/
 - **主办方自助后台**：认领审核通过时自动签发一次性编辑链接（`/organizer/[token]`，服务端只存 sha256 哈希，180 天有效，可吊销）。主办方可在自助页修改 13 个白名单字段（标题、主办方、起止 / 截止日期、形式、城市、奖金、官方 / 报名链接、参赛资格、队伍规模、报名费），服务端逐字段校验并写入 `event_changes`、设置 `manual_override=1`（自动采集不再覆盖）；`/admin/organizer` 可查看 / 吊销 / 重新签发。API：`GET|PATCH /api/organizer/[token]`、`POST /api/admin/organizer`。
 - **截止提醒去重**：`src/cli/remind.ts` 增加 `--mark-sent`（按 (订阅, 赛事, 期限分桶) 写入 `notification_log` 去重）、`--watch --every N` 守护循环与 `already_notified` 标记。
 - **测试**：`npm test` 现为 48 个测试（37 单元 + 9 API v1 + 2 MCP），CI 额外运行 `tests/mcp.test.ts`。
+
+## v0.4 账号 · 后台 · 发帖（v0.4.0）
+
+**半结构化数据源（共 13 个来源）** — `src/lib/ingest/html.ts` 提供无依赖 HTML 解析工具（实体解码、标签剥离、锚点/JSON-LD 提取、Next.js RSC flight 载荷解码 + 括号平衡扫描）：
+- **ETHGlobal**（`ethglobal`，0.90）：`/events` 页 RSC 载荷中的完整活动数组，仅保留 hackathon 类型、未结束或刚结束的活动；自带城市对象、报名截止与线上/线下标识。
+- **Hack Club Hackathons**（`hackclub`，0.78）：公开 JSON API（upcoming），含城市 / 国家 / 经纬度，面向高中生的线下赛。
+- **Starfield Labs**（`starfield`，0.74，原 lablab.ai）：列表页活动卡片（data-slot 属性）——标题、简介、日期区间、Top prize、状态与线上标识；日期区间解析覆盖 4 种英文格式。
+
+**账号系统** — `/login`（登录 / 注册，含 `?next=` 回跳）、`/account`（资料编辑、修改密码、站内通知、我的组队帖 / 作品 / 投稿、退出）、`/u/[handle]` 公开主页、顶栏 `UserMenu`（登录态 / 头像菜单 / 未读角标）。密码 scrypt + 随机盐、恒定时间比较；会话为随机令牌（服务端只存 sha256），httpOnly + SameSite=Lax Cookie（30 天），修改密码撤销全部旧会话；登录失败按 IP 与账号双维度限流（15 分钟 10 次），注册每 IP 5 次/小时；首位管理员通过 `ADMIN_SETUP_TOKEN` 环境变量初始化，之后由管理员在后台提升。API：`/api/auth/{register,login,logout,me,password}`、`/api/notifications`、`/api/users/[handle]`。
+
+**管理后台** — `/admin` 运营总览（KPI、14 天动态柱状图、待处理队列、最近采集、操作审计、字段覆盖率）；`/admin/events` 赛事管理（搜索筛选、精选 / 隐藏 / 恢复 / 刷新、新建赛事、白名单字段编辑：日期 / 地点 / 奖金 / 报名费 / 赛道 / 资格 / 标签，改动写入 `event_changes` 并置 `manual_override`）；`/admin/submissions` 投稿审核（通过 → 新建人工赛事或合并到已有赛事、驳回、重开，并通知投稿人）；`/admin/posts` 举报队列 + 内容管理（组队帖 / 作品 / 评论 隐藏、恢复、删除）；`/admin/users` 用户管理（提升 / 降级、封禁 7/30/90/365 天、解封，不能降级 / 封禁自己或最后一位管理员）；`/admin/claims`、`/admin/merge`、`/admin/organizer` 均套用统一 `AdminFrame` 导航并显示待处理计数；`/admin/audit` 审计日志。权限：管理员会话（或 `HACKDEX_ADMIN_OPEN=1` 本地开放）；库里尚无管理员时 API 处于 bootstrap 模式。API：`/api/admin/{overview,events,events/[id],submissions,submissions/[id],reports,reports/[id],content,users,users/[id],audit}`。
+
+**发帖系统** — 登录用户发布组队帖 / 作品自动绑定账号（`user_id`），卡片显示 `@handle` 并链接公开主页；本人可在站内编辑 / 关闭 / 删除自己的内容（匿名发布仍保留 `owner_token` 机制）。新增**评论**（组队帖与作品下，支持账号或匿名，被隐藏的内容禁止新评论）与**举报**（组队帖 / 作品 / 评论，5 类原因，同 IP 去重，每 IP 10 次/小时），举报进入后台队列处理后同步隐藏 / 删除内容。API：`/api/reports`、`/api/comments`、`/api/comments/[id]`、`PATCH /api/teams/[id]`、`PATCH|DELETE /api/projects/[id]`（支持账号所有者或管理员）。
+
+**测试**：`npm test` 现为 **75 个测试**（unit 43 + api-v1 9 + mcp 2 + organizer 1 + auth 10 + posts 4 + posts-extra 1 + events-admin 5）。
 
 ## CI / CD
 

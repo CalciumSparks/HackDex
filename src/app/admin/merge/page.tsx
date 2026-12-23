@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { getDb } from "@/lib/db";
 import { MergeQueue, type CandidateView } from "./MergeQueue";
+import { AdminFrame } from "@/app/admin/AdminFrame";
 
 export const dynamic = "force-dynamic";
 
@@ -78,6 +79,8 @@ export default function MergeQueuePage() {
   const rejectedCount = (db.prepare("SELECT COUNT(*) AS n FROM merge_candidates WHERE decision = 'rejected'").get() as { n: number }).n;
 
   return (
+    <AdminFrame>
+
     <div className="mx-auto w-full max-w-[1180px] px-4 sm:px-6">
       <header className="border-b border-line pb-5 pt-8">
         <div className="flex flex-wrap items-center gap-2">
@@ -98,5 +101,6 @@ export default function MergeQueuePage() {
 
       <MergeQueue pending={pending.map(toView)} resolved={resolved.map(toView)} stats={{ pending: pending.length, merged: mergedCount, rejected: rejectedCount }} />
     </div>
+    </AdminFrame>
   );
 }

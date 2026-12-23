@@ -3,7 +3,12 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getDb } from "@/lib/db";
 import { getProject, listProjects } from "@/lib/community";
+import { isAdmin } from "@/lib/auth";
+import { sessionUserFromCookies } from "@/lib/session";
+import { listComments } from "@/lib/posts";
 import { Cover } from "@/components/Cover";
+import { Comments } from "@/components/Comments";
+import { ReportButton } from "@/components/ReportButton";
 import { formatBeijing, hostOf } from "@/lib/format";
 import { ProjectCard } from "../ProjectCard";
 import { ProjectActions } from "./ProjectActions";
@@ -45,6 +50,15 @@ export default async function ProjectDetailPage({ params }: Props) {
   const db = getDb();
   const p = getProject(db, id);
   if (!p) notFound();
+
+  const user = await sessionUserFromCookies();
+  const currentUser = user ? { id: user.id, display_name: user.display_name, handle: user.handle, isAdmin: isAdmin(user) } : null;
+  const isOwner = Boolean(currentUser && p.user_id !== null && p.user_id === currentUser.id);
+  const canManage = Boolean(currentUser && (currentUser.isAdmin || isOwner));
+  // Hidden projects are only visible to their owner and admins.
+  if (p.status === "hidden" && !canManage) notFound();
+  // Comments are published-only for everyone; admins also see hidden ones with their state.
+  const commentItems = listComments(db, "project", p.id, Boolean(currentUser?.isAdmin));
 
   const related = p.event_id
     ? listProjects(db, { eventId: p.event_id, limit: 5 }).filter((x) => x.id !== p.id).slice(0, 4)
@@ -111,6 +125,27 @@ export default async function ProjectDetailPage({ params }: Props) {
               {p.members ? <span>成员：{p.members}</span> : null}
             </p>
           ) : null}
+          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+            {p.user_id && p.author_handle ? (
+              <Link
+                href={`/u/${p.author_handle}`}
+                className="inline-flex max-w-full items-center gap-1.5 text-[13px] font-semibold text-ink hover:text-accent hover:underline"
+                title={p.author_display_name ? `${p.author_display_name} · @${p.author_handle}` : `@${p.author_handle}`}
+              >
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-ink-soft font-mono text-[11px] font-bold text-ink" aria-hidden>
+                  {(p.author_display_name || p.author_handle).slice(0, 1).toUpperCase()}
+                </span>
+                <span className="truncate">{p.author_display_name || p.author_handle}</span>
+                <span className="shrink-0 font-mono text-[11.5px] font-normal text-faint">@{p.author_handle}</span>
+              </Link>
+            ) : (
+              <span className="text-[12.5px] text-faint">匿名提交</span>
+            )}
+            {p.status === "hidden" ? (
+              <span className="rounded-md border border-accent/30 bg-accent-soft px-2 py-0.5 text-[11.5px] font-semibold text-accent">已隐藏 · 仅作者与管理员可见</span>
+            ) : null}
+            <ReportButton targetType="project" targetId={p.id} className="ml-auto" />
+          </div>
           {p.tags.length > 0 ? (
             <div className="mt-3 flex flex-wrap gap-1.5">
               {p.tags.map((t) => (
@@ -197,7 +232,13 @@ export default async function ProjectDetailPage({ params }: Props) {
           </div>
 
           <aside className="space-y-4">
-            <ProjectActions project={p} />
+            <ProjectActions
+              project={p}
+              canManage={canManage}
+              currentUserId={currentUser?.id ?? null}
+              isAdmin={Boolean(currentUser?.isAdmin)}
+              signedInHandle={currentUser?.handle ?? null}
+            />
             <div className="rounded-card border border-line bg-surface p-4 text-[12.5px] leading-relaxed text-muted">
               <p className="font-semibold text-ink">关于作品展示</p>
               <p className="mt-1">
@@ -210,6 +251,27 @@ export default async function ProjectDetailPage({ params }: Props) {
             </div>
           </aside>
         </div>
+
+        {/* Comments */}
+        <section className="mt-6 rounded-card border border-line bg-surface p-5" aria-label="评论">
+          <Comments
+            targetType="project"
+            targetId={p.id}
+            initial={commentItems.map((c) => ({
+              id: c.id,
+              author_name: c.author_name,
+              body: c.body,
+              user_id: c.user_id,
+              author_handle: c.author_handle,
+              status: c.status,
+              created_at: c.created_at,
+            }))}
+            signedInName={currentUser ? currentUser.display_name : null}
+            currentUserId={currentUser?.id ?? null}
+            isAdmin={Boolean(currentUser?.isAdmin)}
+            loginNext={`/projects/${p.id}`}
+          />
+        </section>
 
         {related.length > 0 ? (
           <section className="mt-8" aria-label="相关作品">

@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
+import { userFromRequest } from "@/lib/auth";
+import { bannedUserForRequest } from "@/lib/posts";
 import {
   CommunityError,
   createTeamPost,
@@ -40,6 +42,8 @@ export async function GET(req: Request) {
 /**
  * POST /api/teams — create a team-up post ("发布组队帖").
  * Body: { event_id, author_name, contact?, role?, skills?, looking_for?, message? }
+ * Signed-in callers: the post is linked to their account (`user_id`) and author_name
+ * defaults to their display_name when omitted. Anonymous callers must pass author_name.
  * → 201 { ok: true, id, item }
  * Errors: 400 validation, 404 event missing, 429 rate-limited / event board full.
  */
@@ -56,7 +60,18 @@ export async function POST(req: Request) {
 
   try {
     const db = getDb();
-    const { id, item } = createTeamPost(db, body);
+    if (bannedUserForRequest(db, req)) {
+      return NextResponse.json({ ok: false, error: "该账号已被暂停使用，暂时不能发布组队帖" }, { status: 403 });
+    }
+    const user = userFromRequest(db, req);
+    const input: TeamPostInput = {
+      ...body,
+      user_id: user?.id ?? null,
+    };
+    if (user && (typeof input.author_name !== "string" || !input.author_name.trim())) {
+      input.author_name = user.display_name;
+    }
+    const { id, item } = createTeamPost(db, input);
     return NextResponse.json({ ok: true, id, item }, { status: 201 });
   } catch (e) {
     if (e instanceof CommunityError) return NextResponse.json({ ok: false, error: e.message }, { status: e.status });

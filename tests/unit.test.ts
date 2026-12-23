@@ -518,3 +518,69 @@ test("parseFeeInput: free-word variants and unknown text", () => {
   assert.equal(parseFeeInput("免费，但需缴纳 ¥100 押金").cost, "paid");
   assert.equal(parseFeeInput("如果我说了算").cost, "unknown");
 });
+
+// ---------------------------------------------------------------------------
+// Semi-structured sources: HTML helpers + new adapters
+// ---------------------------------------------------------------------------
+
+import { decodeNextFlight, extractJsonLd, scanBalanced, stripTags, extractAnchors } from "../src/lib/ingest/html";
+import { parseEthGlobalEvents } from "../src/lib/ingest/sources/ethglobal";
+import { parseListingCards as parseSfCards, parseSfDateRange } from "../src/lib/ingest/sources/starfield";
+
+test("html helpers: stripTags / entities / anchors / jsonld", () => {
+  assert.equal(stripTags("<p>Hello &amp; <b>world</b> &#x2014; ok</p>"), "Hello & world — ok");
+  const anchors = extractAnchors('<a href="/a?x=1">One</a><a href=\'/b\'>Two</a>');
+  assert.deepEqual(anchors.map((a) => a.href), ["/a?x=1", "/b"]);
+  const ld = extractJsonLd('<script type="application/ld+json">{"@graph":[{"@type":"Event","name":"X"}]}</script>');
+  assert.equal(ld.length, 1);
+  assert.equal(ld[0].name, "X");
+});
+
+test("scanBalanced + decodeNextFlight recover nested JSON from an RSC payload", () => {
+  const payload = { events: [{ id: 1, name: "A", slug: "a", type: "hackathon", nested: { x: [1, 2, "}"] } }] };
+  const flat = JSON.stringify(payload);
+  const html = `<script>self.__next_f.push([1,${JSON.stringify("prefix " + flat + " suffix")}])</script>`;
+  const flight = decodeNextFlight(html);
+  const start = flight.indexOf("[", flight.indexOf('"events":') + 9);
+  const scanned = scanBalanced(flight, start);
+  assert.ok(scanned);
+  assert.equal((scanned!.value as { length: number }).length, 1);
+});
+
+test("parseEthGlobalEvents keeps only hackathons", () => {
+  const payload = { events: [
+    { id: 1, name: "ETHGlobal Lisbon 2027", slug: "lisbon2027", type: "hackathon", medium: "physical", startTime: "2027-10-14T10:00:00Z", endTime: "2027-10-16T10:00:00Z" },
+    { id: 2, name: "Pragma Lisbon 2027", slug: "pragma", type: "summit", startTime: "2027-10-15T00:00:00Z" },
+    { id: 3, name: "Agentic Markets", slug: "agentic", type: "hackathon", medium: "virtual", startTime: "2026-12-03T00:00:00Z" },
+  ] };
+  const html = `<script>self.__next_f.push([1,${JSON.stringify(JSON.stringify(payload).slice(1, -1))}])</script>`;
+  const evs = parseEthGlobalEvents(html);
+  assert.deepEqual(evs.map((e) => e.slug), ["lisbon2027", "agentic"]);
+});
+
+test("parseSfDateRange handles the Starfield date formats", () => {
+  const now = new Date("2026-12-23T00:00:00Z");
+  assert.deepEqual(parseSfDateRange("Nov 30, 2026 – Jan 31, 2027", now), { start: "2026-11-30", end: "2027-01-31" });
+  assert.deepEqual(parseSfDateRange("Jan 10 – 12, 2027", now), { start: "2027-01-10", end: "2027-01-12" });
+  assert.deepEqual(parseSfDateRange("Feb 28 – Mar 2, 2025", now), { start: "2025-02-28", end: "2025-03-02" });
+  // no year: December is treated as the current year (still upcoming relative to Dec 23)
+  assert.deepEqual(parseSfDateRange("Dec 14 – 22", now), { start: "2026-12-14", end: "2026-12-22" });
+  assert.equal(parseSfDateRange("TBD", now), null);
+});
+
+test("parseListingCards reads Starfield Labs card markup", () => {
+  const html = `<article class="x"><div data-slot="media"><img src="https://images.starfieldlabs.ai/events/abc/960.webp" alt=""/></div>
+    <div data-slot="body"><h2 data-slot="title"><a href="/ai-hackathons/ultimate-ai-game-hackathon">Ultimate AI Game Hackathon</a></h2>
+    <p data-slot="meta"><span class="line-clamp-2">Took the week off for GTA VI? Respect.</span></p>
+    <div><span data-slot="chip">Nov 30, 2026 – Jan 31, 2027</span></div>
+    <div data-slot="foot"><p><span>Top prize</span><span><span class="block truncate">PS5 Pro + GTA VI</span></span></p></div></div>
+    <div data-slot="status"><span data-slot="status-line"><span>Live</span></span></div>
+    <span data-slot="pill">Online</span></article>`;
+  const cards = parseSfCards(html);
+  assert.equal(cards.length, 1);
+  assert.equal(cards[0].slug, "ultimate-ai-game-hackathon");
+  assert.equal(cards[0].dateText, "Nov 30, 2026 – Jan 31, 2027");
+  assert.equal(cards[0].prize, "PS5 Pro + GTA VI");
+  assert.equal(cards[0].online, true);
+  assert.equal(cards[0].statusText, "Live");
+});

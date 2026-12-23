@@ -71,6 +71,18 @@ const SOURCE_NOTES: Record<string, { what: string; why: string }> = {
     what: "Hackathon Radar（hackathonradar.com）。读取其公开的 upcoming 数据库分页页面（首页内嵌结构化列表，最多 8 页），聚合 40+ 平台的赛事。",
     why: "覆盖面最广的跨平台聚合源，可补充 Devpost / Devfolio / MLH / DoraHacks / Unstop 之外的赛事（如 Luma 活动）；因其本身是二次聚合，权重设为 0.72，原始来源在合并时胜出。",
   },
+  ethglobal: {
+    what: "ETHGlobal 公开活动目录页（/events）。页面内嵌 React flight 载荷，含全部活动的结构化数组；仅保留 hackathon 类型、未结束或刚结束的活动。",
+    why: "以太坊生态最权威的黑客松（ETHGlobal Tokyo / Lisbon / New York 等），自带城市对象与报名截止时间。",
+  },
+  hackclub: {
+    what: "Hack Club Hackathons 公开 JSON API（upcoming 列表）。",
+    why: "高中生黑客松社区日历，带城市 / 国家 / 经纬度，补充北美与全球学生线下赛。",
+  },
+  starfield: {
+    what: "Starfield Labs（原 lablab.ai）AI 黑客松列表页。解析页面上的活动卡片（标题、简介、日期区间、Top prize、状态与线上标识）。",
+    why: "AI 专项黑客松平台，补充线上 AI 赛事与模型/工具赞助赛道。",
+  },
   hackathoncom: {
     what: "黑客松.com（黑客松雷达）发布的开放机器可读数据集（api/search.json），每日更新，包含 1800+ 条经过 publish_ready 校验的记录。",
     why: "中文优先的结构化数据，含大量国内赛事（天池、魔搭、赛氪、WaytoAGI 等）以及校验状态字段；其转载的 Devpost / 国际赛事会被去重合并回原赛事。",

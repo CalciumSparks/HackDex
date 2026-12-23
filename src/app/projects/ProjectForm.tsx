@@ -59,16 +59,28 @@ function isHttpUrl(v: string): boolean {
   }
 }
 
+export interface ProjectFormUser {
+  id: number;
+  display_name: string;
+  handle: string;
+}
+
 export function ProjectForm({
   events,
   defaultEventId,
   defaultEventTitle,
+  currentUser = null,
+  loginNext,
 }: {
   events: PickerEvent[];
   /** Pre-selected event when the form is embedded on an event-scoped page. */
   defaultEventId?: number;
   defaultEventTitle?: string;
+  /** Signed-in account (null / omitted → anonymous submit with owner_token). */
+  currentUser?: ProjectFormUser | null;
+  loginNext?: string;
 }) {
+  const [loginHref, setLoginHref] = useState<string>(loginNext ? `/login?next=${encodeURIComponent(loginNext)}` : "/login");
   const [form, setForm] = useState<FormState>(EMPTY);
   const [eventId, setEventId] = useState<string>(defaultEventId ? String(defaultEventId) : "");
   const [busy, setBusy] = useState(false);
@@ -80,6 +92,13 @@ export function ProjectForm({
   // If a previous submit in this browser saved a token, show it so the user never loses it.
   useEffect(() => {
     setLoaded(true);
+    if (!loginNext) {
+      try {
+        setLoginHref(`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
+      } catch {
+        /* ignore */
+      }
+    }
     try {
       const last = localStorage.getItem("hackdex:project-last");
       if (last) {
@@ -107,7 +126,7 @@ export function ProjectForm({
     const repoUrl = form.repo_url.trim();
     const demoUrl = form.demo_url.trim();
     const coverImage = form.cover_image.trim();
-    const contact = form.contact.trim();
+    const contact = currentUser ? "" : form.contact.trim();
     const tags = splitTags(form.tags);
 
     if (title.length < 2) return setNotice({ ok: false, message: "请填写项目名称（至少 2 个字）" });
@@ -149,7 +168,12 @@ export function ProjectForm({
         }
         setCreated({ id: data.id, token: data.owner_token, title });
         setForm(EMPTY);
-        setNotice({ ok: true, message: "作品已发布！请保存下面的 owner_token，编辑或删除作品时要用到它。" });
+        setNotice({
+          ok: true,
+          message: currentUser
+            ? `作品已发布，并已关联到 @${currentUser.handle}。你可以在「我的作品」中编辑或删除它。`
+            : "作品已发布！请保存下面的 owner_token，编辑或删除作品时要用到它。",
+        });
       } else {
         setNotice({ ok: false, message: data.error ?? `提交失败（${res.status}），请稍后重试` });
       }
@@ -164,11 +188,28 @@ export function ProjectForm({
     <div className="rounded-card border border-line bg-surface p-4 sm:p-5">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="text-[16px] font-bold tracking-[-0.02em]">提交作品</h2>
-        <span className="font-mono text-[11px] text-faint">免注册 · 发布即公开</span>
+        <span className="font-mono text-[11px] text-faint">{currentUser ? `以 @${currentUser.handle} 身份发布` : "可匿名 · 发布即公开"}</span>
       </div>
       <p className="mt-1 text-[12.5px] leading-relaxed text-muted">
-        做完黑客松项目？把它挂到作品展示里，附上仓库 / Demo / 简介。发布后会返回一枚 <code className="font-mono text-[11.5px]">owner_token</code>，编辑或删除时需要它。
+        {currentUser ? (
+          <>
+            做完黑客松项目？把它挂到作品展示里，附上仓库 / Demo / 简介。发布后会关联到你的账号，可在{" "}
+            <Link href="/account" className="font-semibold text-accent hover:underline">我的作品</Link> 中编辑或删除。
+          </>
+        ) : (
+          <>
+            做完黑客松项目？把它挂到作品展示里，附上仓库 / Demo / 简介。发布后会返回一枚 <code className="font-mono text-[11.5px]">owner_token</code>，编辑或删除时需要它。
+          </>
+        )}
       </p>
+
+      {!currentUser && !created ? (
+        <p className="mt-2 rounded-xl bg-ink-soft px-3 py-2 text-[12.5px] leading-relaxed text-muted">
+          已有账号？{" "}
+          <Link href={loginHref} className="font-semibold text-accent hover:underline">登录</Link>{" "}
+          后提交的作品会关联到你的主页「我的作品」，不必再保存 owner_token。
+        </p>
+      ) : null}
 
       {notice ? (
         <p
@@ -190,7 +231,14 @@ export function ProjectForm({
             </Link>
           </div>
           <p className="mt-2 text-[12.5px] leading-relaxed text-muted">
-            请保存这串 <b className="font-semibold text-ink">owner_token</b>（已尝试保存在本机浏览器里，换设备 / 清缓存后需要手动粘贴）：
+            {currentUser ? (
+              <>
+                作品已关联到你的账号，可在 <Link href="/account" className="font-semibold text-accent hover:underline">我的作品</Link> 中管理。这串{" "}
+                <b className="font-semibold text-ink">owner_token</b> 也已保存在本机浏览器里，作为备用凭证：
+              </>
+            ) : (
+              <>请保存这串 <b className="font-semibold text-ink">owner_token</b>（已尝试保存在本机浏览器里，换设备 / 清缓存后需要手动粘贴）：</>
+            )}
           </p>
           <div className="mt-2 flex flex-col gap-2 sm:flex-row">
             <input
@@ -346,16 +394,22 @@ export function ProjectForm({
           </div>
         ) : null}
 
-        <Field label="联系方式" hint="可选 · 公开可见，最多 120 字（纯文本）">
-          <input
-            name="contact"
-            value={form.contact}
-            onChange={(e) => field("contact", e.target.value)}
-            maxLength={MAX.contact}
-            className={input}
-            placeholder="邮箱 / X / GitHub 用户名"
-          />
-        </Field>
+        {currentUser ? (
+          <div className="rounded-xl bg-paper px-3 py-2 text-[12.5px] leading-relaxed text-muted">
+            已以 <span className="font-semibold text-ink">@{currentUser.handle}</span> 身份发布，读者可在作品页点击作者主页联系你，无需填写联系方式。
+          </div>
+        ) : (
+          <Field label="联系方式" hint="可选 · 公开可见，最多 120 字（纯文本）">
+            <input
+              name="contact"
+              value={form.contact}
+              onChange={(e) => field("contact", e.target.value)}
+              maxLength={MAX.contact}
+              className={input}
+              placeholder="邮箱 / X / GitHub 用户名"
+            />
+          </Field>
+        )}
 
         <div className="flex flex-wrap items-center gap-2 pt-1">
           <button

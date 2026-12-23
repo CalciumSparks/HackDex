@@ -4,6 +4,7 @@ import { notFound, permanentRedirect } from "next/navigation";
 import { getDb } from "@/lib/db";
 import { getEventBySlug, resolveMergedSlug } from "@/lib/search";
 import { listLiveEventsForPicker, listProjects } from "@/lib/community";
+import { sessionUserFromCookies } from "@/lib/session";
 import { formatDateRangeZh, modeLabel } from "@/lib/format";
 import { StatusChip } from "@/components/EventCard";
 import { ProjectCard } from "../../../projects/ProjectCard";
@@ -40,6 +41,8 @@ export default async function EventProjectsPage({ params }: Props) {
   }
   if (ev.merged_into || !ev.is_active) notFound();
 
+  const user = await sessionUserFromCookies();
+  const currentUser = user ? { id: user.id, display_name: user.display_name, handle: user.handle } : null;
   const projects = listProjects(db, { eventId: ev.id, limit: 60 });
   // The event may be older than the picker window; keep it selectable in the form.
   const pickerEvents = listLiveEventsForPicker(db, 80);
@@ -98,7 +101,9 @@ export default async function EventProjectsPage({ params }: Props) {
             <div className="mt-4 rounded-card border border-dashed border-line-strong bg-surface/60 p-8 text-center">
               <p className="text-[15px] font-semibold text-ink">这场赛事还没有作品</p>
               <p className="mx-auto mt-1 max-w-md text-[13px] leading-relaxed text-muted">
-                完成了项目？用右侧的表单提交你的作品——仓库、Demo、截图和简介都可以填，发布后会返回一枚 owner_token 用于日后管理。
+                {currentUser
+                  ? "完成了项目？用右侧的表单提交你的作品——仓库、Demo、截图和简介都可以填，发布后会关联到你的账号。"
+                  : "完成了项目？用右侧的表单提交你的作品——仓库、Demo、截图和简介都可以填，登录后发布还能在「我的作品」中管理。"}
               </p>
             </div>
           ) : (
@@ -114,7 +119,7 @@ export default async function EventProjectsPage({ params }: Props) {
 
         <aside>
           <div className="lg:sticky lg:top-20">
-            <ProjectForm events={events} defaultEventId={ev.id} defaultEventTitle={ev.title} />
+            <ProjectForm events={events} defaultEventId={ev.id} defaultEventTitle={ev.title} currentUser={currentUser} loginNext={`/events/${ev.slug}/projects`} />
           </div>
         </aside>
       </div>

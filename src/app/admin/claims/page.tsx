@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { getDb } from "@/lib/db";
 import { ClaimsQueue, type ClaimView, type CorrectionView, type ResolvedView } from "./ClaimsQueue";
+import { AdminFrame } from "@/app/admin/AdminFrame";
 
 export const dynamic = "force-dynamic";
 
@@ -186,6 +187,8 @@ export default function AdminClaimsPage() {
   };
 
   return (
+    <AdminFrame>
+
     <div className="mx-auto w-full max-w-[1180px] px-4 sm:px-6">
       <header className="border-b border-line pb-5 pt-8">
         <div className="flex flex-wrap items-center gap-2">
@@ -206,5 +209,6 @@ export default function AdminClaimsPage() {
 
       <ClaimsQueue stats={stats} pendingClaims={pendingClaims} pendingCorrections={pendingCorrections} resolved={resolved} />
     </div>
+    </AdminFrame>
   );
 }

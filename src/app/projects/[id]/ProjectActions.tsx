@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { ProjectView } from "@/lib/community";
 
@@ -47,14 +48,30 @@ function isHttpUrl(v: string): boolean {
 }
 
 /**
- * Owner-only controls for a project page. The owner_token lives in localStorage
- * (`hackdex:project-owner:<id>`) after a submit in this browser; it can also be pasted
- * manually. Without a token, only a small "我是作者" hint is shown.
+ * Owner-only controls for a project page.
+ *  - Signed-in account owners (`canManage`) can edit / delete without any token.
+ *  - Anonymous creators use the legacy `owner_token`, saved in localStorage
+ *    (`hackdex:project-owner:<id>`) after a submit in this browser or pasted manually.
  */
-export function ProjectActions({ project }: { project: ProjectView }) {
+export function ProjectActions({
+  project,
+  canManage = false,
+  currentUserId = null,
+  isAdmin = false,
+  signedInHandle = null,
+}: {
+  project: ProjectView;
+  /** true when the signed-in account owns the project or is an admin */
+  canManage?: boolean;
+  currentUserId?: number | null;
+  isAdmin?: boolean;
+  signedInHandle?: string | null;
+}) {
   const router = useRouter();
   const [token, setToken] = useState<string>("");
   const [loaded, setLoaded] = useState(false);
+  const isAccountOwner = Boolean(canManage && currentUserId !== null && project.user_id !== null && project.user_id === currentUserId);
+  const canAct = canManage || Boolean(token);
   const [showTokenBox, setShowTokenBox] = useState(false);
   const [tokenDraft, setTokenDraft] = useState("");
   const [editing, setEditing] = useState(false);
@@ -141,7 +158,7 @@ export function ProjectActions({ project }: { project: ProjectView }) {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          owner_token: token,
+          ...(canManage ? {} : { owner_token: token }),
           title: s.title,
           team_name: s.team_name || null,
           members: s.members || null,
@@ -176,7 +193,7 @@ export function ProjectActions({ project }: { project: ProjectView }) {
       const res = await fetch(`/api/projects/${project.id}`, {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ owner_token: token }),
+        body: JSON.stringify(canManage ? {} : { owner_token: token }),
       });
       const data = (await res.json()) as { ok?: boolean; error?: string };
       if (res.ok && data.ok) {
@@ -234,12 +251,31 @@ export function ProjectActions({ project }: { project: ProjectView }) {
     </form>
   ) : null;
 
-  if (!token) {
+  if (!canAct) {
     return (
       <div className="rounded-card border border-line bg-paper p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-[12.5px] text-muted">
             这是你提交的作品？在提交作品的浏览器里会自动识别作者身份，也可以手动粘贴 <span className="font-mono text-[11.5px]">owner_token</span> 来编辑或删除。
+            {project.user_id && project.author_handle ? (
+              <>
+                {" "}这个作品关联的账号是{" "}
+                <Link href={`/u/${project.author_handle}`} className="font-semibold text-accent hover:underline">
+                  @{project.author_handle}
+                </Link>
+                {signedInHandle && signedInHandle !== project.author_handle ? (
+                  <>
+                    ，你当前登录的是 <span className="font-mono text-[11.5px]">@{signedInHandle}</span>（不是作者账号）。
+                  </>
+                ) : (
+                  <>，登录该账号即可直接管理。</>
+                )}
+              </>
+            ) : (
+              <>
+                {" "}当前作品为匿名提交，<Link href={`/login?next=${encodeURIComponent(`/projects/${project.id}`)}`} className="font-semibold text-accent hover:underline">登录</Link>后也无法自动认领，请使用提交时保存的 owner_token。
+              </>
+            )}
           </p>
           {!showTokenBox ? (
             <button
@@ -266,9 +302,15 @@ export function ProjectActions({ project }: { project: ProjectView }) {
       <div className="flex flex-wrap items-center gap-2">
         <span className="inline-flex items-center gap-1.5 rounded-full bg-green-soft px-2.5 py-1 text-[12px] font-semibold text-green">
           <span className="h-1.5 w-1.5 rounded-full bg-green" aria-hidden />
-          你是作者
+          {isAdmin && !isAccountOwner ? "管理员" : isAccountOwner ? "你是作者" : "已确认作者"}
         </span>
-        <span className="font-mono text-[11px] text-faint">owner_token 已就绪</span>
+        <span className="font-mono text-[11px] text-faint">
+          {isAccountOwner
+            ? `已登录 @${signedInHandle ?? ""}`
+            : token
+              ? "owner_token 已就绪"
+              : "管理员模式 · 无需 owner_token"}
+        </span>
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <button
             type="button"
@@ -300,6 +342,11 @@ export function ProjectActions({ project }: { project: ProjectView }) {
 
       {editing ? (
         <form onSubmit={saveEdit} className="mt-4 space-y-3 border-t border-line pt-4" noValidate>
+          {isAccountOwner ? (
+            <p className="text-[12px] leading-relaxed text-faint">
+              修改会直接生效并公开展示；如需下架作品，请使用「删除」。
+            </p>
+          ) : null}
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="block">
               <span className="mb-1 block text-[12.5px] font-semibold text-ink">项目名称<span className="ml-0.5 text-accent">*</span></span>

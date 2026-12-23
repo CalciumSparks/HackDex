@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { getDb } from "@/lib/db";
 import { eventsWithProjects, listLiveEventsForPicker, listProjectTags, listProjects } from "@/lib/community";
+import { sessionUserFromCookies } from "@/lib/session";
 import { ProjectCard } from "./ProjectCard";
 import { ProjectForm } from "./ProjectForm";
 import { cn } from "@/lib/format";
@@ -37,6 +38,8 @@ export default async function ProjectsPage({ searchParams }: Props) {
     if (ev) eventFilter = ev;
   }
 
+  const user = await sessionUserFromCookies();
+  const currentUser = user ? { id: user.id, display_name: user.display_name, handle: user.handle } : null;
   const projects = listProjects(db, { tag: tagRaw || null, eventId: eventFilter?.id ?? null, limit: 60 });
   const tags = listProjectTags(db, 24);
   const events = listLiveEventsForPicker(db, 80);
@@ -74,6 +77,11 @@ export default async function ProjectsPage({ searchParams }: Props) {
         <div className="mt-4 flex flex-wrap gap-2">
           <Link href="/teams" className="rounded-xl border border-line bg-surface px-3.5 py-1.5 text-[13px] font-semibold hover:border-ink">找队友</Link>
           <Link href="/?status=open&sort=deadline" className="rounded-xl border border-line bg-surface px-3.5 py-1.5 text-[13px] font-semibold hover:border-ink">找可报名的赛事</Link>
+          {currentUser ? (
+            <Link href="/account" className="rounded-xl border border-line bg-surface px-3.5 py-1.5 text-[13px] font-semibold hover:border-ink">
+              我的作品 · @{currentUser.handle}
+            </Link>
+          ) : null}
         </div>
       </header>
 
@@ -187,7 +195,7 @@ export default async function ProjectsPage({ searchParams }: Props) {
         {/* Submit form */}
         <aside className="pb-12" id="submit">
           <div className="lg:sticky lg:top-20">
-            <ProjectForm events={events} />
+            <ProjectForm events={events} currentUser={currentUser} />
           </div>
         </aside>
       </div>

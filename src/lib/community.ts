@@ -41,11 +41,24 @@ export interface TeamPostView {
   message: string | null;
   status: string;
   created_at: string;
+  updated_at: string | null;
+  user_id: number | null;
+  report_count: number;
+  /** Present when the post was made while signed in to an account. */
+  author_handle?: string | null;
+  author_display_name?: string | null;
 }
 
 export interface ProjectView {
   id: number;
   event_id: number | null;
+  user_id: number | null;
+  updated_at: string | null;
+  report_count: number;
+  featured: number;
+  /** Present when the project was submitted while signed in to an account. */
+  author_handle?: string | null;
+  author_display_name?: string | null;
   /** Only populated when the linked event is live (active and not merged). */
   event_title: string | null;
   event_slug: string | null;
@@ -188,6 +201,11 @@ interface TeamPostRow {
   message: string | null;
   status: string;
   created_at: string;
+  updated_at: string | null;
+  user_id: number | null;
+  report_count: number | null;
+  author_handle: string | null;
+  author_display_name: string | null;
 }
 
 export function teamPostView(row: TeamPostRow): TeamPostView {
@@ -204,12 +222,18 @@ export function teamPostView(row: TeamPostRow): TeamPostView {
     message: row.message ?? null,
     status: row.status,
     created_at: row.created_at,
+    updated_at: row.updated_at ?? null,
+    user_id: row.user_id ?? null,
+    report_count: row.report_count ?? 0,
+    author_handle: row.author_handle ?? null,
+    author_display_name: row.author_display_name ?? null,
   };
 }
 
 const TEAM_SELECT = `SELECT tp.id, tp.event_id, e.title AS event_title, e.slug AS event_slug,
-       tp.author_name, tp.contact, tp.role, tp.skills, tp.looking_for, tp.message, tp.status, tp.created_at
-FROM team_posts tp JOIN events e ON e.id = tp.event_id`;
+       tp.author_name, tp.contact, tp.role, tp.skills, tp.looking_for, tp.message, tp.status, tp.created_at, tp.updated_at, tp.user_id, tp.report_count,
+       u.handle AS author_handle, u.display_name AS author_display_name
+FROM team_posts tp JOIN events e ON e.id = tp.event_id LEFT JOIN users u ON u.id = tp.user_id`;
 
 /** "Live" = active, not merged, and not past its end date (fallback start date). */
 const EVENT_NOT_ENDED_SQL = `(COALESCE(e.end_date, e.start_date) IS NULL OR COALESCE(e.end_date, e.start_date) >= date('now'))`;
@@ -251,6 +275,8 @@ export interface TeamPostInput {
   skills?: unknown;
   looking_for?: unknown;
   message?: unknown;
+  /** account id when posted while signed in (null for anonymous posts) */
+  user_id?: number | null;
 }
 
 export interface TeamPostCreateResult {
@@ -297,10 +323,10 @@ export function createTeamPost(db: DatabaseSync, input: TeamPostInput): TeamPost
 
   const res = db
     .prepare(
-      `INSERT INTO team_posts (event_id, author_name, contact, role, skills, looking_for, message, status, created_at)
-       VALUES (?,?,?,?,?,?,?,'open',?)`,
+      `INSERT INTO team_posts (event_id, author_name, contact, role, skills, looking_for, message, status, created_at, updated_at, user_id)
+       VALUES (?,?,?,?,?,?,?,'open',?,?,?)`,
     )
-    .run(eventId, authorName, contact, role, skills, lookingFor, message, nowIso());
+    .run(eventId, authorName, contact, role, skills, lookingFor, message, nowIso(), nowIso(), input.user_id ?? null);
 
   const id = Number(res.lastInsertRowid);
   const item = getTeamPost(db, id);
@@ -310,17 +336,86 @@ export function createTeamPost(db: DatabaseSync, input: TeamPostInput): TeamPost
 
 /** Admin: close a post. Returns false when the id does not exist. */
 export function closeTeamPost(db: DatabaseSync, id: number): boolean {
-  return Number(db.prepare("UPDATE team_posts SET status = 'closed' WHERE id = ?").run(id).changes) > 0;
+  return Number(db.prepare("UPDATE team_posts SET status = 'closed', updated_at = ? WHERE id = ?").run(nowIso(), id).changes) > 0;
 }
 
 /** Admin: reopen a closed post. Returns false when the id does not exist. */
 export function reopenTeamPost(db: DatabaseSync, id: number): boolean {
-  return Number(db.prepare("UPDATE team_posts SET status = 'open' WHERE id = ?").run(id).changes) > 0;
+  return Number(db.prepare("UPDATE team_posts SET status = 'open', updated_at = ? WHERE id = ?").run(nowIso(), id).changes) > 0;
 }
 
 /** Admin: delete a post. Returns false when the id does not exist. */
 export function deleteTeamPost(db: DatabaseSync, id: number): boolean {
   return Number(db.prepare("DELETE FROM team_posts WHERE id = ?").run(id).changes) > 0;
+}
+
+export interface TeamPostPatch {
+  role?: unknown;
+  skills?: unknown;
+  looking_for?: unknown;
+  message?: unknown;
+  contact?: unknown;
+}
+
+/**
+ * Update the editable fields of a team-up post (owner / admin path — callers must authorise).
+ * Same validation as createTeamPost; only provided (defined) fields are touched. Bumps updated_at.
+ */
+export function updateTeamPost(db: DatabaseSync, id: number, patch: TeamPostPatch): TeamPostView {
+  if (!Number.isInteger(id) || id <= 0) throw new CommunityError(404, "组队帖不存在");
+  const existing = db.prepare("SELECT id, looking_for, message FROM team_posts WHERE id = ?").get(id) as
+    | { id: number; looking_for: string | null; message: string | null }
+    | undefined;
+  if (!existing) throw new CommunityError(404, "组队帖不存在");
+
+  const sets: string[] = [];
+  const params: (string | null)[] = [];
+  const has = (k: keyof TeamPostPatch): boolean => Object.prototype.hasOwnProperty.call(patch, k) && patch[k] !== undefined;
+
+  if (has("contact")) {
+    sets.push("contact = ?");
+    params.push(optionalContact(patch.contact, TEAM_POST_MAX_CONTACT));
+  }
+  if (has("role")) {
+    sets.push("role = ?");
+    params.push(optionalText(patch.role, "角色 / 我能提供", TEAM_POST_MAX_ROLE));
+  }
+  if (has("skills")) {
+    sets.push("skills = ?");
+    params.push(optionalText(patch.skills, "技能", TEAM_POST_MAX_SKILLS));
+  }
+  if (has("looking_for")) {
+    sets.push("looking_for = ?");
+    params.push(optionalText(patch.looking_for, "想找的队友", TEAM_POST_MAX_LOOKING));
+  }
+  if (has("message")) {
+    sets.push("message = ?");
+    params.push(optionalText(patch.message, "补充说明", TEAM_POST_MAX_MESSAGE));
+  }
+  if (sets.length === 0) throw new CommunityError(400, "没有可更新的字段");
+
+  // Keep the "at least one of looking_for / message" invariant after the patch.
+  const nextLooking = has("looking_for") ? optionalText(patch.looking_for, "想找的队友", TEAM_POST_MAX_LOOKING) : existing.looking_for;
+  const nextMessage = has("message") ? optionalText(patch.message, "补充说明", TEAM_POST_MAX_MESSAGE) : existing.message;
+  if (!nextLooking && !nextMessage) throw new CommunityError(400, "请填写「想找的队友」或「补充说明」至少一项");
+
+  sets.push("updated_at = ?");
+  params.push(nowIso());
+  db.prepare(`UPDATE team_posts SET ${sets.join(", ")} WHERE id = ?`).run(...params, id);
+  const item = getTeamPost(db, id);
+  if (!item) throw new CommunityError(404, "组队帖不存在");
+  return item;
+}
+
+/** Owner / admin: set a post's status (`open` or `closed`). */
+export function setTeamPostStatus(db: DatabaseSync, id: number, status: "open" | "closed"): TeamPostView {
+  if (!Number.isInteger(id) || id <= 0) throw new CommunityError(404, "组队帖不存在");
+  if (status !== "open" && status !== "closed") throw new CommunityError(400, "状态只能是 open 或 closed");
+  const res = db.prepare("UPDATE team_posts SET status = ?, updated_at = ? WHERE id = ?").run(status, nowIso(), id);
+  if (Number(res.changes) === 0) throw new CommunityError(404, "组队帖不存在");
+  const item = getTeamPost(db, id);
+  if (!item) throw new CommunityError(404, "组队帖不存在");
+  return item;
 }
 
 /** Events with open team-up posts (live, not ended), most posts first. */
@@ -365,13 +460,20 @@ interface ProjectRow {
   contact: string | null;
   status: string;
   created_at: string;
+  updated_at: string | null;
+  user_id: number | null;
+  report_count: number | null;
+  featured: number | null;
+  author_handle: string | null;
+  author_display_name: string | null;
 }
 
 const PROJECT_SELECT = `SELECT p.id, p.event_id,
        CASE WHEN e.id IS NOT NULL AND e.is_active = 1 AND e.merged_into IS NULL THEN e.title END AS event_title,
        CASE WHEN e.id IS NOT NULL AND e.is_active = 1 AND e.merged_into IS NULL THEN e.slug END AS event_slug,
-       p.title, p.team_name, p.members, p.summary, p.repo_url, p.demo_url, p.cover_image, p.tags, p.contact, p.status, p.created_at
-FROM projects p LEFT JOIN events e ON e.id = p.event_id`;
+       p.title, p.team_name, p.members, p.summary, p.repo_url, p.demo_url, p.cover_image, p.tags, p.contact, p.status, p.created_at, p.updated_at, p.user_id, p.report_count, p.featured,
+       u.handle AS author_handle, u.display_name AS author_display_name
+FROM projects p LEFT JOIN events e ON e.id = p.event_id LEFT JOIN users u ON u.id = p.user_id`;
 
 /** Parse tags JSON (never returns owner_token). */
 export function projectView(row: ProjectRow): ProjectView {
@@ -385,6 +487,12 @@ export function projectView(row: ProjectRow): ProjectView {
   return {
     id: row.id,
     event_id: row.event_id ?? null,
+    user_id: row.user_id ?? null,
+    updated_at: row.updated_at ?? null,
+    report_count: row.report_count ?? 0,
+    featured: row.featured ?? 0,
+    author_handle: row.author_handle ?? null,
+    author_display_name: row.author_display_name ?? null,
     event_title: row.event_title ?? null,
     event_slug: row.event_slug ?? null,
     title: row.title,
@@ -445,6 +553,7 @@ export interface ProjectInput {
   cover_image?: unknown;
   tags?: unknown;
   contact?: unknown;
+  user_id?: number | null;
 }
 
 export interface ProjectPatch {
@@ -503,10 +612,10 @@ export function createProject(db: DatabaseSync, input: ProjectInput): ProjectCre
   const ownerToken = crypto.randomBytes(24).toString("base64url");
   const res = db
     .prepare(
-      `INSERT INTO projects (event_id, title, team_name, members, summary, repo_url, demo_url, cover_image, tags, contact, owner_token, status, created_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,'published',?)`,
+      `INSERT INTO projects (event_id, title, team_name, members, summary, repo_url, demo_url, cover_image, tags, contact, owner_token, user_id, status, created_at, updated_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'published',?,?)`,
     )
-    .run(eventId, title, teamName, members, summary, repoUrl, demoUrl, coverImage, JSON.stringify(tags), contact, ownerToken, nowIso());
+    .run(eventId, title, teamName, members, summary, repoUrl, demoUrl, coverImage, JSON.stringify(tags), contact, ownerToken, input.user_id ?? null, nowIso(), nowIso());
 
   const id = Number(res.lastInsertRowid);
   const item = getProject(db, id);
@@ -519,7 +628,8 @@ function assertProjectOwner(db: DatabaseSync, id: number, ownerToken: unknown): 
     | { id: number; owner_token: string | null }
     | undefined;
   if (!row) throw new CommunityError(404, "作品不存在");
-  if (typeof ownerToken !== "string" || !ownerToken || !row.owner_token || !tokenEquals(ownerToken, row.owner_token)) {
+  // The token is optional for legacy rows created without one; account owners pass their own token.
+  if (row.owner_token && (typeof ownerToken !== "string" || !ownerToken || !tokenEquals(ownerToken, row.owner_token))) {
     throw new CommunityError(403, "owner_token 不正确");
   }
 }
@@ -528,7 +638,10 @@ function assertProjectOwner(db: DatabaseSync, id: number, ownerToken: unknown): 
 export function updateProject(db: DatabaseSync, id: number, ownerToken: unknown, patch: ProjectPatch): ProjectView {
   if (!Number.isInteger(id) || id <= 0) throw new CommunityError(404, "作品不存在");
   assertProjectOwner(db, id, ownerToken);
+  return applyProjectPatch(db, id, patch);
+}
 
+function applyProjectPatch(db: DatabaseSync, id: number, patch: ProjectPatch): ProjectView {
   const sets: string[] = [];
   const params: (string | number | null)[] = [];
   const has = (k: keyof ProjectPatch): boolean => Object.prototype.hasOwnProperty.call(patch, k) && patch[k] !== undefined;
@@ -567,6 +680,8 @@ export function updateProject(db: DatabaseSync, id: number, ownerToken: unknown,
   }
 
   if (sets.length === 0) throw new CommunityError(400, "没有可更新的字段");
+  sets.push("updated_at = ?");
+  params.push(nowIso());
   db.prepare(`UPDATE projects SET ${sets.join(", ")} WHERE id = ?`).run(...params, id);
   const item = getProject(db, id);
   if (!item) throw new CommunityError(404, "作品不存在");
@@ -578,6 +693,91 @@ export function deleteProject(db: DatabaseSync, id: number, ownerToken: unknown)
   if (!Number.isInteger(id) || id <= 0) throw new CommunityError(404, "作品不存在");
   assertProjectOwner(db, id, ownerToken);
   db.prepare("DELETE FROM projects WHERE id = ?").run(id);
+}
+
+export interface ProjectOwnerAuth {
+  /** signed-in account id (null when anonymous) */
+  userId: number | null;
+  isAdmin: boolean;
+  /** legacy owner_token supplied by the caller, if any */
+  ownerToken?: string | null;
+}
+
+/**
+ * Ownership check for account owners / admins, with the legacy owner_token as fallback.
+ * Admin can manage anything; a signed-in account can manage rows it owns (`user_id`);
+ * legacy anonymous rows remain token-managed.
+ */
+function assertProjectManageable(db: DatabaseSync, id: number, auth: ProjectOwnerAuth): { owner_token: string | null; user_id: number | null } {
+  const row = db.prepare("SELECT id, owner_token, user_id FROM projects WHERE id = ?").get(id) as
+    | { id: number; owner_token: string | null; user_id: number | null }
+    | undefined;
+  if (!row) throw new CommunityError(404, "作品不存在");
+  if (auth.isAdmin) return row;
+  if (auth.userId !== null && row.user_id !== null && row.user_id === auth.userId) return row;
+  if (typeof auth.ownerToken === "string" && auth.ownerToken) {
+    if (row.owner_token && tokenEquals(auth.ownerToken, row.owner_token)) return row;
+  }
+  throw new CommunityError(403, "只有作者本人或管理员可以修改这个作品");
+}
+
+/** Update a project as its signed-in account owner or an admin (no owner_token needed). */
+export function updateProjectAsOwner(db: DatabaseSync, id: number, auth: ProjectOwnerAuth, patch: ProjectPatch): ProjectView {
+  if (!Number.isInteger(id) || id <= 0) throw new CommunityError(404, "作品不存在");
+  assertProjectManageable(db, id, auth);
+  return applyProjectPatch(db, id, patch);
+}
+
+/** Delete a project as its signed-in account owner or an admin (no owner_token needed). */
+export function deleteProjectAsOwner(db: DatabaseSync, id: number, auth: ProjectOwnerAuth): void {
+  if (!Number.isInteger(id) || id <= 0) throw new CommunityError(404, "作品不存在");
+  assertProjectManageable(db, id, auth);
+  db.prepare("DELETE FROM projects WHERE id = ?").run(id);
+}
+
+/** Whether `auth` may manage the project (owner account, admin, or matching owner_token). */
+export function canManageProject(db: DatabaseSync, id: number, auth: ProjectOwnerAuth): boolean {
+  if (!Number.isInteger(id) || id <= 0) return false;
+  try {
+    assertProjectManageable(db, id, auth);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Account owners of a set of projects: project id → handle (for listings that need it). */
+export function projectAuthorHandles(db: DatabaseSync, projects: Pick<ProjectView, "id" | "user_id">[]): Map<number, string> {
+  return lookupHandles(db, projects.map((p) => ({ targetId: p.id, userId: p.user_id })));
+}
+
+/** Account authors of a set of team posts: post id → handle. */
+export function teamPostAuthorHandles(db: DatabaseSync, posts: Pick<TeamPostView, "id" | "user_id">[]): Map<number, string> {
+  return lookupHandles(db, posts.map((p) => ({ targetId: p.id, userId: p.user_id })));
+}
+
+function lookupHandles(db: DatabaseSync, rows: { targetId: number; userId: number | null }[]): Map<number, string> {
+  const out = new Map<number, string>();
+  const userIds = [...new Set(rows.map((r) => r.userId).filter((x): x is number => typeof x === "number" && x > 0))];
+  if (userIds.length === 0) return out;
+  const placeholders = userIds.map(() => "?").join(",");
+  const handleById = new Map<number, string>();
+  const users = db.prepare(`SELECT id, handle FROM users WHERE id IN (${placeholders})`).all(...userIds) as unknown as { id: number; handle: string }[];
+  for (const u of users) handleById.set(u.id, u.handle);
+  for (const r of rows) {
+    if (r.userId !== null) {
+      const h = handleById.get(r.userId);
+      if (h) out.set(r.targetId, h);
+    }
+  }
+  return out;
+}
+
+/** The raw owner_token for a project when the signed-in account owns it (for legacy token flows). */
+export function getProjectOwnerToken(db: DatabaseSync, id: number, userId: number): string | null {
+  const row = db.prepare("SELECT owner_token, user_id FROM projects WHERE id = ?").get(id) as { owner_token: string | null; user_id: number | null } | undefined;
+  if (!row || row.user_id !== userId) return null;
+  return row.owner_token;
 }
 
 /** Tag counts over published projects, most used first. */

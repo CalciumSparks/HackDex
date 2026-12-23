@@ -80,6 +80,7 @@ CREATE TABLE IF NOT EXISTS events (
   is_active INTEGER NOT NULL DEFAULT 1,
   manual_override INTEGER NOT NULL DEFAULT 0,
   merged_into INTEGER,
+  settings TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -474,6 +475,8 @@ function migrateColumns(db: DatabaseSync): void {
   ensure("projects", "featured", "featured INTEGER NOT NULL DEFAULT 0");
   ensure("events", "featured", "featured INTEGER NOT NULL DEFAULT 0");
   ensure("events", "curated_note", "curated_note TEXT");
+  // Events carry a JSON settings blob (featured, notes, admin-curated overrides) — see src/lib/events-admin.ts
+  ensure("events", "settings", "settings TEXT");
   ensure("users", "role", "role TEXT NOT NULL DEFAULT 'user'");
   ensure("users", "password_salt", "password_salt TEXT");
   ensure("users", "password_hash", "password_hash TEXT");

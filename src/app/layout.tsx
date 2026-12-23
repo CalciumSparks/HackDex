@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import Link from "next/link";
+import { UserMenu } from "@/components/UserMenu";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -150,6 +151,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               >
                 数据方法论
               </Link>
+              <UserMenu />
               <Link
                 href="/submit"
                 className="inline-flex items-center gap-1.5 rounded-full bg-ink px-3.5 py-1.5 text-[13px] font-semibold text-white transition-colors hover:bg-accent"
@@ -195,6 +197,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 <li><Link className="hover:text-ink" href="/map">地图视图</Link></li>
                 <li><Link className="hover:text-ink" href="/?closing=7&sort=deadline">7 天内截止</Link></li>
                 <li><Link className="hover:text-ink" href="/me">我的收藏与推荐</Link></li>
+                <li><Link className="hover:text-ink" href="/account">我的账号</Link></li>
                 <li><Link className="hover:text-ink" href="/reports">数据报告与排行榜</Link></li>
                 <li><Link className="hover:text-ink" href="/teams">找队友</Link></li>
                 <li><Link className="hover:text-ink" href="/projects">作品展示</Link></li>
@@ -213,6 +216,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 <li><Link className="hover:text-ink" href="/api/events">开放 JSON API（旧版）</Link></li>
                 <li><Link className="hover:text-ink" href="/admin/teams">组队帖管理</Link></li>
                 <li><Link className="hover:text-ink" href="/admin/organizer">主办方编辑链接</Link></li>
+                <li><Link className="hover:text-ink" href="/admin">管理后台</Link></li>
+                <li><Link className="hover:text-ink" href="/login">登录 / 注册</Link></li>
               </ul>
             </div>
             <div>
