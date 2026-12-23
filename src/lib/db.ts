@@ -208,6 +208,44 @@ CREATE TABLE IF NOT EXISTS subscriptions (
   last_access_at TEXT
 );
 
+CREATE TABLE IF NOT EXISTS api_keys (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  key_hash TEXT NOT NULL UNIQUE,
+  key_prefix TEXT NOT NULL,
+  label TEXT,
+  email TEXT,
+  tier TEXT NOT NULL DEFAULT 'free',
+  created_at TEXT NOT NULL,
+  last_used_at TEXT,
+  revoked_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS api_usage_daily (
+  day TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  count INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (day, subject)
+);
+
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  handle TEXT NOT NULL UNIQUE,
+  display_name TEXT NOT NULL,
+  email TEXT,
+  token TEXT NOT NULL UNIQUE,
+  created_at TEXT NOT NULL,
+  last_seen_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS notification_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  subscription_id INTEGER NOT NULL REFERENCES subscriptions(id) ON DELETE CASCADE,
+  event_id INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  sent_at TEXT NOT NULL,
+  UNIQUE (subscription_id, event_id, kind)
+);
+
 CREATE TABLE IF NOT EXISTS digest_runs (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   kind TEXT NOT NULL,
@@ -272,6 +310,7 @@ CREATE TABLE IF NOT EXISTS projects (
   cover_image TEXT,
   tags TEXT NOT NULL DEFAULT '[]',
   contact TEXT,
+  owner_token TEXT,
   status TEXT NOT NULL DEFAULT 'published',
   created_at TEXT NOT NULL
 );
@@ -311,6 +350,7 @@ function migrateColumns(db: DatabaseSync): void {
   ensure("events", "fee_evidence", "fee_evidence TEXT");
   ensure("events", "fee_per_team", "fee_per_team INTEGER NOT NULL DEFAULT 0");
   ensure("submissions", "fee_raw", "fee_raw TEXT");
+  ensure("projects", "owner_token", "owner_token TEXT");
   ensure("submissions", "email", "email TEXT");
 }
 
